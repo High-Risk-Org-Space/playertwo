@@ -258,8 +258,10 @@ public final class Ranching {
                 // Check actual animal pathability to companion and whether any animal is moving.
                 int pathable = 0;
                 boolean anyMoving = false;
+                boolean anyInWater = host.me().isInWater();
                 for (var a : herd) {
                     if (a.isNoAi()) continue;
+                    if (a.isInWater()) anyInWater = true;
                     if (a.getDeltaMovement().horizontalDistanceSqr() > 0.002) anyMoving = true;
                     if (host.me().distanceToSqr(a) <= 9.0) { pathable++; continue; }
                     var path = a.getNavigation().createPath(host.me(), 1);
@@ -268,13 +270,18 @@ public final class Ranching {
                         pathable++;
                     }
                 }
-                if (pathable < 2 && !anyMoving) {
+                // Swimming across a river or replanning up a bank causes temporary path failures
+                // and low horizontal speed; only fast-abort on a concrete physical obstacle on dry
+                // ground, otherwise let the 600t ProgressGate govern river/bank crossings.
+                String obstacle = pathable < 2 && !anyMoving && !anyInWater ? diagnoseLureObstacle(herd) : null;
+                boolean concreteObstacle = obstacle != null && !"no animal path".equals(obstacle);
+                if (concreteObstacle) {
                     if (lureBlockedTick < 0) lureBlockedTick = tick;
                     else if (tick - lureBlockedTick >= 40) {
                         lureStalled = true;
                         lureStalledDist = herdDist;
                         host.event("ranch", "lure", src.id(), basePoi,
-                                "blocked: " + diagnoseLureObstacle(herd) + " pathable=" + pathable + " herd=" + herd.size() + " dist=" + (int) herdDist);
+                                "blocked: " + obstacle + " pathable=" + pathable + " herd=" + herd.size() + " dist=" + (int) herdDist);
                     }
                 } else {
                     lureBlockedTick = -1;
@@ -294,7 +301,11 @@ public final class Ranching {
             }
             if (!lureStalled) {
                 host.me().setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(host.inventoryItem(lureFood), 1));
-                for (var a : herd) if (host.me().distanceTo(a) > 3) a.getNavigation().moveTo(host.me(), 1.15);
+                for (var a : herd) {
+                    if (host.me().distanceTo(a) > 3 && (a.getNavigation().isDone() || tick % 10 == 0)) {
+                        a.getNavigation().moveTo(host.me(), 1.15);
+                    }
+                }
                 if (!lureLogged || tick % 100 == 0) {
                     lureLogged = true;
                     host.event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);

@@ -1246,6 +1246,7 @@ public final class Navigation {
     public ApproachPath.VoxelWorld voxelWorld(BlockPos work) {
         Set<BlockPos> own = host.scaffoldReservation().ownScaffoldSet();
         Map<Long, Double> clearCache = new HashMap<>(), supportCache = new HashMap<>();
+        Map<Long, Boolean> hazardCache = new HashMap<>();
         BlockPos startPos = me.blockPosition();
         boolean standingInHazard = isBurnHazard(startPos);
         double mineSpeed = Math.max(0.1, host.miningSpeed());
@@ -1359,7 +1360,7 @@ public final class Navigation {
             }
 
             @Override public boolean hazardAt(int x, int y, int z) {
-                return isBurnHazard(new BlockPos(x, y, z));
+                return hazardCache.computeIfAbsent(key(x, y, z), k -> isBurnHazard(new BlockPos(x, y, z)));
             }
         };
     }
@@ -1399,26 +1400,43 @@ public final class Navigation {
     }
 
 
+    private boolean isStairBlockedDir(BlockPos p, net.minecraft.core.Direction d) {
+        return p.equals(host.stairBlockedAt()) && host.stairBlockedDirs().containsKey(d);
+    }
+
     private void preferRockStairHeading(BlockPos p) {
         BlockPos ahead = p.relative(host.pdir()).below();
-        if (naturalFloor(ahead)) return;
+        if (!isStairBlockedDir(p, host.pdir()) && naturalFloor(ahead)) return;
         for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            if (isStairBlockedDir(p, d)) continue;
             BlockPos floor = p.relative(d).below();
             if (naturalFloor(floor)) { host.pdir(d); return; }
         }
-        // Outside the rock on a scaffold stair: head back toward the highest nearby ground.
+        // Outside the rock on a scaffold stair: head back toward the highest nearby natural
+        // ground, never turning back into a blocked direction or our own scaffold step.
         net.minecraft.core.Direction toward = null;
         int best = Integer.MIN_VALUE;
         for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            if (isStairBlockedDir(p, d) || isScaffold(p.relative(d).below())) continue;
             int h = Integer.MIN_VALUE;
             for (int step = 1; step <= 12; step++) {
                 int x = p.getX() + d.getStepX() * step, z = p.getZ() + d.getStepZ() * step;
                 if (!level().hasChunk(x >> 4, z >> 4)) break;
-                h = Math.max(h, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1);
+                int gy = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+                if (isScaffold(new BlockPos(x, gy, z))) continue;
+                h = Math.max(h, gy);
             }
             if (h > best) { best = h; toward = d; }
         }
-        if (toward != null && best > p.getY() + 2) host.pdir(toward);
+        if (toward != null && best > p.getY() + 2) { host.pdir(toward); return; }
+        if (isStairBlockedDir(p, host.pdir()) || isScaffold(ahead)) {
+            for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                if (!isStairBlockedDir(p, d) && !isScaffold(p.relative(d).below())) {
+                    host.pdir(d);
+                    return;
+                }
+            }
+        }
     }
 
     private boolean naturalFloor(BlockPos floor) {
