@@ -133,6 +133,22 @@ class ExplorationTest {
     }
 
     @Test
+    void chooseDigDirSteersTowardStrongholdOriginAndFallsBackWhenClose() {
+        Point target = new Point(-432, -1568);
+        // Dry-land start 40 blocks north of target -> south (+Z = 1).
+        assertEquals(1, Exploration.chooseDigDir(-432, -1608, target, 0));
+        // Seafloor start 40 blocks NW (dx=+30, dz=+26.5) -> dominant east (+X = 0).
+        assertEquals(0, Exploration.chooseDigDir(-462, -1594.5, target, 3));
+        // Close-range (<= 8 blocks) falls back to caller rotation (digDir + 1) % 4.
+        assertEquals((1 + 1) % 4, Exploration.chooseDigDir(-432, -1574, target, (1 + 1) % 4));
+        // Null target also preserves fallback.
+        assertEquals(2, Exploration.chooseDigDir(0, 0, null, 2));
+        // After a fluid turn-aside while still > 8 blocks away, re-steering picks target axis again.
+        int turnedAside = (1 + 1) % 4;
+        assertEquals(1, Exploration.chooseDigDir(-432, -1608, target, (turnedAside + 1) % 4));
+    }
+
+    @Test
     void strongholdSearchReaches1500And2600BlockTargetsWithinEightThrows() {
         assertStrongholdSearchConverges(new Point(1200, -900), 0.0, false);   // 1,500 blocks
         assertStrongholdSearchConverges(new Point(1200, -900), 0.004, false); // 1,500 blocks with slight eye wobble

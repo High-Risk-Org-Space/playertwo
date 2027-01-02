@@ -115,6 +115,16 @@ public final class Exploration {
         return before.dx * after.dx + before.dz * after.dz < -0.5;
     }
 
+    /** Dominant cardinal dig direction (0 east, 1 south, 2 west, 3 north) toward {@code target}, else {@code fallbackDir}. */
+    public static int chooseDigDir(double curX, double curZ, Point target, int fallbackDir) {
+        if (target == null) return fallbackDir;
+        double dx = target.x() - curX;
+        double dz = target.z() - curZ;
+        if (Math.hypot(dx, dz) <= 8.0) return fallbackDir;
+        if (Math.abs(dx) >= Math.abs(dz)) return dx >= 0 ? 0 : 2;
+        return dz >= 0 ? 1 : 3;
+    }
+
     /** Unit heading for a cardinal word, or null for anything else. */
     public static double[] heading(String cardinal) {
         return switch (cardinal) {

@@ -171,6 +171,18 @@ final class Explorer {
         clearSeafloorEntry();
         seafloorUntil = 0;
         endOrigin = goal.kind().equals("end") ? here() : null;
+        boolean restoredStronghold = false;
+        if (goal.kind().equals("end")) {
+            var spot = WorldData.get(body.level().getServer()).orders(me.dataOwner()).place("stronghold");
+            if (spot.isPresent() && spot.get().dim().equals("minecraft:overworld")) {
+                Point saved = new Point(spot.get().x() + 0.5, spot.get().z() + 0.5);
+                if (here().dist(saved) <= 256) {
+                    endOrigin = saved;
+                    restoredStronghold = true;
+                }
+            }
+        }
+        digDir = Exploration.chooseDigDir(me.getX(), me.getZ(), endOrigin, 0);
         triedShafts.clear();
         cachedEmptyFrames = java.util.List.of();
         cachedPortal = null;
@@ -186,7 +198,13 @@ final class Explorer {
         } else if (goal.kind().equals("nether") || goal.kind().equals("overworld")) {
             phase = "portal";
         } else if (goal.kind().equals("end")) {
-            phase = "end";
+            if (restoredStronghold && here().dist(endOrigin) > 12) {
+                body.dbg("end: closing " + (int) here().dist(endOrigin) + " blocks to remembered stronghold at "
+                        + (int) endOrigin.x() + ", " + (int) endOrigin.z());
+                beginLeg(endOrigin, "end");
+            } else {
+                phase = "end";
+            }
         } else if (goal.kind().startsWith("biome:") || goal.kind().startsWith("structure:")
                 || goal.kind().startsWith("other:")) {
             findTarget = Locator.target(goal.kind());
@@ -219,6 +237,7 @@ final class Explorer {
             } else if (task.kind().equals("stronghold") && throwsUsed > 0) {
                 BlockPos found = scan(STRONGHOLD_BLOCKS, 20, 4);
                 if (found != null) {
+                    rememberStronghold(found);
                     body.say("Stronghold blocks here, around " + found.getX() + ", " + found.getZ() + " - this is it.");
                     me.getNavigation().stop();
                     return Status.SUCCESS;
@@ -338,6 +357,7 @@ final class Explorer {
                 + String.format(java.util.Locale.ROOT, "%.1f", eyeLast.y - throwAt.y) + " up");
         if (flat < 3.5) {
             // Straight up and down (or down): the stronghold is underfoot, as it is for a player.
+            rememberStronghold(me.blockPosition());
             body.say("The eye went " + (eyeLast.y < throwAt.y - 1 ? "down" : "straight up and down") + " here, around "
                     + me.getBlockX() + ", " + me.getBlockZ() + " - the stronghold should be below.");
             return Status.SUCCESS;
@@ -387,6 +407,7 @@ final class Explorer {
                 + " (" + (int) away + " blocks away)");
         if (away <= CLOSE_ENOUGH) {
             if (confirmed) {
+                rememberStronghold(BlockPos.containing(at.x(), me.getY(), at.z()));
                 body.say("Two eyes agree the stronghold is around " + (int) at.x() + ", " + (int) at.z() + " - dig down there.");
                 return Status.SUCCESS;
             }
@@ -476,7 +497,13 @@ final class Explorer {
             }
             case "sweep" -> nextSweepLeg();
             case "portal" -> { phase = "portal"; yield Status.RUNNING; }
-            case "end" -> { phase = "end"; yield Status.RUNNING; }
+            case "end" -> {
+                digY = me.getBlockY();
+                digTurns = 0;
+                digDir = Exploration.chooseDigDir(me.getX(), me.getZ(), endOrigin, 0);
+                phase = "end";
+                yield Status.RUNNING;
+            }
             default -> Status.SUCCESS;
         };
     }
@@ -537,6 +564,14 @@ final class Explorer {
             }
         }
         return st;
+    }
+
+    /** Remember where the stronghold was located, so "enter the end" closes any surface drift first. */
+    private void rememberStronghold(BlockPos pos) {
+        WorldData data = WorldData.get(body.level().getServer());
+        data.orders(me.dataOwner()).place("stronghold", WorldData.spot(body.level(), pos));
+        data.changed();
+        body.dbg("explore: remembered stronghold around " + pos.getX() + ", " + pos.getZ());
     }
 
     /** Remember roughly where the overworld end of the nether portal is, for the walk back. */
@@ -1018,6 +1053,7 @@ final class Explorer {
         digTurns = 0;
         digAirTicks = 0;
         digY = me.getBlockY();
+        digDir = Exploration.chooseDigDir(me.getX(), me.getZ(), endOrigin, 0);
         return digStair();
     }
 
@@ -1028,7 +1064,11 @@ final class Explorer {
         } else {
             digAirTicks = 0;
         }
-        if (digY - me.getBlockY() >= 16) { digY = me.getBlockY(); digDir = (digDir + 1) % 4; digTurns = 0; }
+        if (digY - me.getBlockY() >= 16) {
+            digY = me.getBlockY();
+            digTurns = 0;
+            digDir = Exploration.chooseDigDir(me.getX(), me.getZ(), endOrigin, (digDir + 1) % 4);
+        }
         int dx = digDir == 0 ? 1 : digDir == 2 ? -1 : 0;
         int dz = digDir == 1 ? 1 : digDir == 3 ? -1 : 0;
         BlockPos p = me.blockPosition();
