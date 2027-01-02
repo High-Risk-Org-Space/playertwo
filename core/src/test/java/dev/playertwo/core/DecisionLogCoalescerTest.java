@@ -32,9 +32,9 @@ class DecisionLogCoalescerTest {
     void changedReasonIsANewLineAndSingleOccurrenceHasNoSummary() {
         var coalescer = new DecisionLogCoalescer();
         List<String> emitted = new ArrayList<>();
-        coalescer.tick(1, List.of(new String[]{"event:THREAT_SEEN", "threat", "FIGHT -- 1 attacking"}),
+        coalescer.tick(1, List.<String[]>of(new String[]{"event:THREAT_SEEN", "threat", "FIGHT -- 1 attacking"}),
                 line -> emitted.add(line[2]));
-        coalescer.tick(2, List.of(new String[]{"event:THREAT_SEEN", "threat", "FLEE -- hopeless"}),
+        coalescer.tick(2, List.<String[]>of(new String[]{"event:THREAT_SEEN", "threat", "FLEE -- hopeless"}),
                 line -> emitted.add(line[2]));
         coalescer.tick(3, List.of(), line -> emitted.add(line[2]));
         assertEquals(List.of("FIGHT -- 1 attacking", "FLEE -- hopeless"), emitted);
