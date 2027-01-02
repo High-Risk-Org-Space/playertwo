@@ -159,6 +159,11 @@ public final class Planning {
         // every gather failed "can't get to" in place (foundation run 50664070271).
         boolean enclosed = host.enclosedHere();
         if (host.stuckLevel() >= 2 && !host.level().dimensionType().hasCeiling() && (host.undergroundHere() || enclosed) && !host.escaping() && !host.me().isInWater() && !host.escapeCoolingDown()) { host.escaping(true); host.event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); host.dbg("stuck below ground: heading up"); }
+        else if (host.escaping() && host.stuckLevel() >= 4) {
+            host.event("escape", "watchdog", "unresponsive", host.target(), "escaping stalled at level " + host.stuckLevel());
+            host.escaping(false);
+            host.pendingAbort(true);
+        }
         // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
         // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
         if (host.stuckLevel() >= 2 && !host.escaping() && !host.prospectActive()) host.pendingAbort(true); // prospecting relocates itself; abort looped at surface (run 50797557370) // second strike: let the brain re-plan (it reports "stuck" after three)

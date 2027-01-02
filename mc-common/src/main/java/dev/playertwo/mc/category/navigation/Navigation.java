@@ -69,6 +69,7 @@ public final class Navigation {
     public String cellFingerprint(BlockPos p) {
         return blockName(p.below()) + "/" + cellState(p) + "/" + blockName(p.above())
                 + "|chunk=" + (me.getBlockX() >> 4) + "," + (me.getBlockZ() >> 4)
+                + "|surf=" + host.surfaceHere()
                 + "|" + host.capabilityFingerprint();
     }
 
@@ -351,6 +352,24 @@ public final class Navigation {
         if (base == null) base = host.poiAt(dev.playertwo.core.work.Pois.Kind.STORAGE);
         if (base == null) { host.event("nav", "returnToBase", "no-base-poi", null, reason); return Status.FAILED; }
         if (me.blockPosition().distSqr(base) <= 16) { baseReturnTarget = null; return Status.SUCCESS; }
+        if (host.escaping() && ascend()) { host.pendingAbort(false); host.markWork(); return Status.RUNNING; }
+        if (host.stuckAbort()) {
+            baseReturnTarget = null;
+            host.event("nav", "returnToBase", "aborted", base, "stuck during base return: " + reason);
+            return Status.FAILED;
+        }
+        if (skipBlocked(base)) {
+            if (!level().dimensionType().hasCeiling() && (!host.surfaceHere() || host.enclosedHere())
+                    && !me.isInWater() && !escapeCoolingDown()) {
+                host.escaping(true);
+                host.event("escape", "returnToBase", "start", base, "base skipBlocked underground: " + reason);
+                ascend();
+                return Status.RUNNING;
+            }
+            host.event("nav", "returnToBase", "base-skipped", base, "base is skipBlocked: " + reason);
+            baseReturnTarget = null;
+            return Status.FAILED;
+        }
         if (!base.equals(baseReturnTarget)) {
             baseReturnTarget = base.immutable();
             host.event("nav", "returnToBase", "goto-base", base, "state-check: " + reason + " from " + me.blockPosition().toShortString()
@@ -473,6 +492,7 @@ public final class Navigation {
         if (host.portalEntry() != null && host.portalIgnite() == null && !host.isPortalBlock(host.portalEntry())) { host.portalEntry(null); host.portalApproach(null); }
         if (host.portalEntry() != null && host.portalIgnite() == null && !host.portalEntry().equals(portalPricedFor)) {
             portalPricedFor = host.portalEntry();
+            host.keepDestination(targetDim, host.destinationGuess(host.portalEntry()));
             var legPlan = ApproachPath.planSegmentViaPortal(voxelWorld(null),
                     new int[]{me.getBlockX(), me.getBlockY(), me.getBlockZ()},
                     new int[]{host.portalEntry().getX(), host.portalEntry().getY(), host.portalEntry().getZ()},
@@ -499,6 +519,7 @@ public final class Navigation {
                 return portalFailed(problem);
             }
             portalScanFailSince = -1;
+            host.keepDestination(targetDim, host.destinationGuess(host.portalEntry()));
             host.dbg("portal: " + (host.portalIgnite() != null ? "unlit frame" : "lit portal") + " at " + host.portalEntry().toShortString()
                     + ", approach " + host.portalApproach().toShortString());
         }
@@ -1498,6 +1519,14 @@ public final class Navigation {
         return true;
     }
 
+    private boolean hasBranchNonLavaFluid(BlockPos f) {
+        for (BlockPos q : new BlockPos[]{f.above(), f, f.below()}) {
+            var fs = level().getFluidState(q);
+            if (!fs.isEmpty() && !fs.is(FluidTags.LAVA)) return true;
+        }
+        return false;
+    }
+
     public boolean branch(BlockPos p) {
         if (host.prospectCursor() == null) { host.prospectCursor(p); host.prospectCyc(0); host.prospectK(0); branchStepPos = null; }
         // p is me.blockPosition() and f is p.relative(d), so me.blockPosition().equals(f) was
@@ -1537,6 +1566,21 @@ public final class Navigation {
                         host.pdir().getClockWise(), host.pdir().getCounterClockWise(), host.pdir().getOpposite()}) {
                     BlockPos c = p.relative(cand);
                     if (!level().getBlockState(c).isAir() || !level().canSeeSky(c)) { next = cand; break; }
+                }
+                host.pdir(next);
+            } else host.prospectK(len);
+            return true;
+        }
+        if (hasBranchNonLavaFluid(f)) {
+            branchStepPos = null;
+            me.getNavigation().stop();
+            host.dbg("tunnel blocked at " + f.toShortString() + " heading " + d + " (segment " + host.prospectCyc() + "): non-lava fluid ahead");
+            host.incProspectBlocked();
+            if (spine) {
+                net.minecraft.core.Direction next = host.pdir().getClockWise();
+                for (net.minecraft.core.Direction cand : new net.minecraft.core.Direction[]{
+                        host.pdir().getClockWise(), host.pdir().getCounterClockWise(), host.pdir().getOpposite()}) {
+                    if (!hasBranchNonLavaFluid(p.relative(cand))) { next = cand; break; }
                 }
                 host.pdir(next);
             } else host.prospectK(len);

@@ -128,14 +128,21 @@ public final class CastStateMachine {
 
     /**
      * Shared footing predicate for {@code MOVE_TO_DRY_SHORE} and {@code DESCEND_TO_LAVA}:
-     * both phases use the same {@link #DRY_SHORE_MIN_NEIGHBORS} threshold before descent
-     * begins, and once descending/tunneling on dry standable ground, only water or an
-     * unstable floor re-triggers shore relocation.
+     * near the surface, both phases use the {@link #DRY_SHORE_MIN_NEIGHBORS} threshold
+     * before descent begins and re-trigger shore relocation if footing becomes wet or
+     * non-standable; underground, shore relocation only triggers when fluid is actually
+     * present ({@code inWater} or {@code wetUnderground}) or an existing {@code dryTarget}
+     * is active — not on dry air during a hop or block-edge straddle.
      */
-    public boolean needsDryShore(boolean inWater, boolean dryStandable, boolean nearSurface, boolean dryLanding) {
-        if (inWater || !dryStandable) return true;
+    public boolean needsDryShore(
+            boolean inWater,
+            boolean dryStandable,
+            boolean nearSurface,
+            boolean dryLanding,
+            boolean wetUnderground) {
         if (dryTarget != null) return true;
-        if (!nearSurface) return false;
+        if (!nearSurface) return inWater || wetUnderground;
+        if (inWater || !dryStandable) return true;
         if (phase == Phase.DESCEND_TO_LAVA || phase == Phase.TUNNEL_FOR_LAVA) return false;
         return !dryLanding;
     }

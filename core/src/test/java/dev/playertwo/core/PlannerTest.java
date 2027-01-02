@@ -1408,4 +1408,55 @@ class PlannerTest {
         assertTrue(heldNone.steps().stream().anyMatch(st -> st instanceof Step.Craft c
                 && c.recipe().output().equals("minecraft:iron_pickaxe")), heldNone.steps().toString());
     }
+
+    @Test
+    void obsidianWithZeroPickaxesPlansPickaxeRecoveryBeforeCastingObsidian() {
+        k.addSource("minecraft:obsidian", new Source(Source.Kind.BLOCK, "minecraft:obsidian", 1, 51,
+                "pickaxe:diamond", false, null, Source.Search.CAST, List.of("minecraft:water_bucket", "minecraft:bucket")));
+        k.addSource("minecraft:water_bucket", new Source(Source.Kind.INTERACT, "minecraft:water", 1, 3, "minecraft:bucket"));
+        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:diamond_ore", 1, 4, "pickaxe:iron", true));
+        k.addRecipe(new Recipe("spick", "playertwo:crafting_table",
+                List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")),
+                "minecraft:stone_pickaxe", 1));
+        k.addRecipe(new Recipe("ipick", "playertwo:crafting_table",
+                List.of(Ingredient.of(3, "minecraft:iron_ingot"), Ingredient.of(2, "minecraft:stick")),
+                "minecraft:iron_pickaxe", 1));
+        k.addRecipe(new Recipe("dpick", "playertwo:crafting_table",
+                List.of(Ingredient.of(3, "minecraft:diamond"), Ingredient.of(2, "minecraft:stick")),
+                "minecraft:diamond_pickaxe", 1));
+
+        Map<String, Integer> inv = Map.of(
+                "minecraft:crafting_table", 1,
+                "minecraft:furnace", 1,
+                "minecraft:raw_iron", 4,
+                "minecraft:coal", 8,
+                "minecraft:cobblestone", 42,
+                "minecraft:stick", 18,
+                "minecraft:diamond", 1,
+                "minecraft:water_bucket", 1);
+
+        Plan p = new Planner(k, ad).plan("minecraft:obsidian", 10, inv);
+        assertTrue(p.feasible(), "obsidian with carried pickaxe materials should be feasible: " + p);
+        assertFalse(p.steps().isEmpty());
+        assertInstanceOf(Step.Craft.class, p.steps().get(0),
+                "first step should craft a pickaxe/prerequisite rather than gathering obsidian bare-handed: " + p.steps());
+
+        int firstPickaxeCraft = -1;
+        int diamondPickaxeCraft = -1;
+        int obsidianGather = -1;
+        for (int i = 0; i < p.steps().size(); i++) {
+            Step st = p.steps().get(i);
+            if (st instanceof Step.Craft c && c.recipe().output().endsWith("_pickaxe")) {
+                if (firstPickaxeCraft < 0) firstPickaxeCraft = i;
+                if (c.recipe().output().equals("minecraft:diamond_pickaxe")) diamondPickaxeCraft = i;
+            }
+            if (st instanceof Step.Gather g && g.item().equals("minecraft:obsidian") && obsidianGather < 0) {
+                obsidianGather = i;
+            }
+        }
+        assertTrue(firstPickaxeCraft >= 0, "expected a pickaxe craft step: " + p.steps());
+        assertTrue(diamondPickaxeCraft >= 0, "expected diamond_pickaxe craft step: " + p.steps());
+        assertTrue(obsidianGather > diamondPickaxeCraft,
+                "obsidian gather must come after diamond_pickaxe craft: " + p.steps());
+    }
 }

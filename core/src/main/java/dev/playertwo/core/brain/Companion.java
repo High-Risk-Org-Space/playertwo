@@ -381,8 +381,14 @@ public final class Companion {
         if (baseTripPhase == 1) {
             Status rs = body.returnToBase("tools worn out, pack full");
             if (rs == Status.RUNNING) return true;
-            baseTripPhase = rs == Status.SUCCESS ? 2 : 0;
-            body.decision("base-trip", String.valueOf(goal), "arrived=" + rs + "; depositing");
+            if (rs == Status.SUCCESS) {
+                baseTripPhase = 2;
+                body.decision("base-trip", String.valueOf(goal), "arrived=" + rs + "; depositing");
+            } else {
+                baseTripPhase = 0;
+                planned = false;
+                body.decision("base-trip", String.valueOf(goal), "arrived=" + rs + "; resuming, planner restocks tools");
+            }
             return true;
         }
         if (baseTripPhase == 2) {

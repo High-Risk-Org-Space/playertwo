@@ -131,8 +131,8 @@ class CastStateMachineTest {
 
         // Wet shoreline edge near surface needs relocation; a cell satisfying the shared
         // dry-landing threshold does not.
-        assertTrue(sm.needsDryShore(false, true, true, false));
-        assertFalse(sm.needsDryShore(false, true, true, true));
+        assertTrue(sm.needsDryShore(false, true, true, false, false));
+        assertFalse(sm.needsDryShore(false, true, true, true, false));
 
         // Walking toward an inland dryTarget: an intermediate non-inland dry cell
         // must not abort the walk two blocks short.
@@ -150,10 +150,32 @@ class CastStateMachineTest {
 
         // Once committed to DESCEND_TO_LAVA on dry ground, stairDown mining the step ahead
         // (dropping dryLanding to false) must not bounce back to MOVE_TO_DRY_SHORE.
-        assertFalse(sm.needsDryShore(false, true, true, false));
+        assertFalse(sm.needsDryShore(false, true, true, false, false));
 
-        // Actually flooding or losing dry footing re-triggers relocation.
-        assertTrue(sm.needsDryShore(true, true, true, false));
-        assertTrue(sm.needsDryShore(false, false, true, true));
+        // Actually flooding or losing dry footing near surface re-triggers relocation.
+        assertTrue(sm.needsDryShore(true, true, true, false, true));
+        assertTrue(sm.needsDryShore(false, false, true, true, false));
+    }
+
+    @Test
+    void undergroundDryShoreTriggersOnlyWhenWetOrDryTargetActive() {
+        CastStateMachine sm = new CastStateMachine();
+        sm.ensureSource("minecraft:obsidian");
+        sm.transition(Phase.DESCEND_TO_LAVA, "descending to lava");
+
+        // Dry hop or block-edge straddle over air underground must NOT trigger relocation.
+        assertFalse(sm.needsDryShore(false, false, false, false, false));
+
+        // Underground wet floor (fluid present at p/above/below) triggers relocation.
+        assertTrue(sm.needsDryShore(false, false, false, false, true));
+
+        // Active dryTarget underground keeps relocation active until landed.
+        sm.setDryTarget(new Cell(86, -53, -110), "relocating from flooded cave");
+        assertTrue(sm.needsDryShore(false, false, false, false, false));
+        sm.completeDryTarget("landed");
+        assertFalse(sm.needsDryShore(false, false, false, false, false));
+
+        // Near-surface non-standable footing still triggers relocation.
+        assertTrue(sm.needsDryShore(false, false, true, false, false));
     }
 }

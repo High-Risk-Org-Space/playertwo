@@ -147,4 +147,77 @@ class MiscGapFixTest {
                 "structured underground classification recorded: " + decisions);
         assertTrue(gathers[0] <= 5, "should not spin 20 blind underground retries: " + gathers[0]);
     }
+
+    @Test
+    void failedBaseReturnResetsPhaseReplansAndDoesNotImmediatelyRetrigger() {
+        k.addSource("minecraft:obsidian", new Source(Source.Kind.BLOCK, "minecraft:obsidian", 1, 4,
+                "pickaxe:diamond", false, null, Source.Search.CAST, List.of("minecraft:water_bucket", "minecraft:bucket")));
+        k.addSource("minecraft:water_bucket", new Source(Source.Kind.INTERACT, "minecraft:water", 1, 3, "minecraft:bucket"));
+        k.addRecipe(new Recipe("dpick", "playertwo:crafting_table",
+                List.of(Ingredient.of(3, "minecraft:diamond"), Ingredient.of(2, "minecraft:stick")),
+                "minecraft:diamond_pickaxe", 1));
+
+        Map<String, Integer> inv = new HashMap<>(Map.of(
+                "minecraft:water_bucket", 1,
+                "minecraft:diamond_pickaxe", 1,
+                "minecraft:diamond", 3,
+                "minecraft:stick", 8,
+                "minecraft:crafting_table", 1));
+        int[] returnCalls = {0};
+        int[] gatherCalls = {0};
+        int[] craftCalls = {0};
+        List<String> decisions = new ArrayList<>();
+        List<String> crafted = new ArrayList<>();
+
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return inv; }
+            public Status gather(String item, int n, Source s) {
+                gatherCalls[0]++;
+                return Status.RUNNING;
+            }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) {
+                craftCalls[0]++;
+                crafted.add(r.output());
+                return Status.RUNNING;
+            }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public void say(String m) {}
+            public Set<String> wornOut() { return Set.of("minecraft:diamond_pickaxe"); }
+            public int freeSlots() { return 2; }
+            public boolean awayFromBase() { return true; }
+            public Status returnToBase(String reason) {
+                returnCalls[0]++;
+                // Pickaxe broke mid-ascent before base return aborted.
+                inv.remove("minecraft:diamond_pickaxe");
+                return Status.FAILED;
+            }
+            public Status unload() {
+                throw new AssertionError("failed base return must not enter deposit phase");
+            }
+            public void decision(String action, String target, String reason) {
+                decisions.add(action + ":" + reason);
+            }
+        };
+
+        var c = new Companion(body, new Planner(k, ad));
+        var s = new Settings(); s.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(s);
+        c.setGoal(new Goal.Obtain("minecraft:obsidian", 10));
+
+        // Ticks 1-4 plan and start gathering obsidian; tick 5 triggers baseTrip (phase -> 1);
+        // tick 6 calls returnToBase which returns Status.FAILED, resetting phase=0 and planned=false.
+        for (int i = 0; i < 6; i++) c.tick();
+        assertEquals(1, returnCalls[0], "base return should be attempted once");
+        assertTrue(decisions.stream().anyMatch(d -> d.equals("base-trip:arrived=FAILED; resuming, planner restocks tools")),
+                "expected base-trip failure recovery decision: " + decisions);
+
+        int gathersBeforeResume = gatherCalls[0];
+        // Ticks 7-15 include another clock % 5 == 0 check while wornOut & freeSlots<=2 still hold:
+        // baseTrip must not immediately re-trigger, and planner must replan with zero pickaxes.
+        for (int i = 0; i < 9; i++) c.tick();
+        assertEquals(1, returnCalls[0], "baseTrip must not immediately re-trigger while baseTripArmed is false");
+        assertEquals(gathersBeforeResume, gatherCalls[0], "without diamond_pickaxe, fresh plan must not resume obsidian gather first");
+        assertTrue(craftCalls[0] > 0 && crafted.contains("minecraft:diamond_pickaxe"),
+                "re-planned flow after failed base return should restock/craft pickaxes: " + crafted);
+    }
 }

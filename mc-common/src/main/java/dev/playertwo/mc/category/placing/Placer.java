@@ -531,6 +531,85 @@ public final class Placer {
         return out;
     }
 
+    private List<BlockPos> portalPrepCells() {
+        BlockPos anchor = host.buildAnchor();
+        List<BlockPos> out = new ArrayList<>();
+        for (int dx = 0; dx <= 1; dx++) for (int dy = 0; dy <= 2; dy++) {
+            BlockPos cell = anchor.offset(dx, dy, 0);
+            if (!level().hasChunkAt(cell)) continue;
+            BlockState st = level().getBlockState(cell);
+            if (!st.isAir() && !st.is(net.minecraft.world.level.block.Blocks.FIRE)
+                    && !Recognition.isPortalBlock(st.getBlock())
+                    && st.getFluidState().isEmpty() && host.removable(cell))
+                out.add(cell.immutable());
+        }
+        boolean hasApproach = false;
+        for (int dz : new int[] {-1, 1}) {
+            for (int dx = 0; dx <= 1; dx++) {
+                BlockPos p = anchor.offset(dx, 0, dz);
+                if (level().hasChunkAt(p) && host.open(p) && host.open(p.above())
+                        && !Recognition.isPortalBlock(level().getBlockState(p).getBlock())
+                        && !level().getBlockState(p.below()).getCollisionShape(level(), p.below()).isEmpty()) {
+                    hasApproach = true;
+                    break;
+                }
+            }
+            if (hasApproach) break;
+        }
+        if (!hasApproach) {
+            int side = -1;
+            BlockPos negFloor = anchor.offset(0, -1, -1);
+            BlockPos posFloor = anchor.offset(0, -1, 1);
+            boolean negSolid = level().hasChunkAt(negFloor)
+                    && !level().getBlockState(negFloor).getCollisionShape(level(), negFloor).isEmpty();
+            boolean posSolid = level().hasChunkAt(posFloor)
+                    && !level().getBlockState(posFloor).getCollisionShape(level(), posFloor).isEmpty();
+            if (!negSolid && posSolid) side = 1;
+            for (int dy = 0; dy <= 1; dy++) {
+                BlockPos cell = anchor.offset(0, dy, side);
+                if (!level().hasChunkAt(cell)) continue;
+                BlockState st = level().getBlockState(cell);
+                if (!st.isAir() && !st.is(net.minecraft.world.level.block.Blocks.FIRE)
+                        && !Recognition.isPortalBlock(st.getBlock())
+                        && st.getFluidState().isEmpty() && host.removable(cell))
+                    out.add(cell.immutable());
+            }
+        }
+        out.sort(Comparator.comparingDouble(p -> me.getEyePosition().distanceToSqr(Vec3.atCenterOf(p))));
+        return out;
+    }
+
+    private Status clearPortalInterior() {
+        List<BlockPos> prep = portalPrepCells();
+        if (prep.isEmpty()) { buildPrepTarget = null; return Status.SUCCESS; }
+        if (++buildNoPlaceTicks > 2400) {
+            reporter.fail("I couldn't clear the portal frame interior at " + host.buildAnchor().toShortString()
+                    + " (" + prep.size() + " blocked, next=" + prep.get(0).toShortString() + ")");
+            return Status.FAILED;
+        }
+        for (BlockPos cell : prep) {
+            Vec3 c = Vec3.atCenterOf(cell);
+            if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) continue;
+            if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) continue;
+            me.getLookControl().setLookAt(c.x, c.y, c.z);
+            me.getNavigation().stop();
+            if (host.mineCell(cell)) {
+                host.absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0));
+                buildNoPlaceTicks = 0; buildPrepIdleTicks = 0; buildPrepTarget = null;
+            }
+            return Status.RUNNING;
+        }
+        if (me.blockPosition().distSqr(host.buildAnchor()) > 24 * 24) { host.travel(host.buildAnchor()); return Status.RUNNING; }
+        BlockPos cell = prep.get(0);
+        Vec3 c = Vec3.atCenterOf(cell);
+        me.getLookControl().setLookAt(c.x, c.y, c.z);
+        double dist = me.getEyePosition().distanceToSqr(c);
+        if (!cell.equals(buildPrepTarget)) { buildPrepTarget = cell; buildPrepBestDist = Double.MAX_VALUE; buildPrepIdleTicks = 0; }
+        if (dist < buildPrepBestDist - 0.25) { buildPrepBestDist = dist; buildPrepIdleTicks = 0; }
+        host.gotoWithinReach(cell);
+        return Status.RUNNING;
+    }
+
     public boolean clearShelterSite() {
         List<BlockPos> prep = shelterPrepCells();
         if (prep.isEmpty()) { buildPrepTarget = null; return false; }
@@ -854,6 +933,10 @@ public final class Placer {
             if (!build.formed().isEmpty() && !(build.name() + "@" + host.buildAnchor()).equals(formVerifiedFor)) {
                 formVerifiedFor = build.name() + "@" + host.buildAnchor();
                 reporter.dbg("build " + build.name() + ": formed pattern verified (" + build.formed().size() + " cells)");
+            }
+            if (build.name().equals("portal frame")) {
+                Status cleared = clearPortalInterior();
+                if (cleared != Status.SUCCESS) return cleared;
             }
             // The shelter chest is storage from the moment it stands: remember it, and put
             // surplus away in it before reporting done, so later work fetches from it instead

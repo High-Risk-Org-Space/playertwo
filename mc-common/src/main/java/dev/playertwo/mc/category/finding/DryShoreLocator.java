@@ -68,7 +68,7 @@ public final class DryShoreLocator {
             Direction d = HORIZONTAL[i];
             BlockPos side = pos.relative(d);
             BlockPos sideBelow = below.relative(d);
-            feetFluid[i] = !level.getFluidState(side).isEmpty();
+            feetFluid[i] = !level.getFluidState(side).isEmpty() || !level.getFluidState(side.above()).isEmpty();
             belowSolid[i] = !level.getBlockState(sideBelow).getCollisionShape(level, sideBelow).isEmpty();
             belowFluid[i] = !level.getFluidState(sideBelow).isEmpty();
         }
