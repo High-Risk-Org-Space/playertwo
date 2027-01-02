@@ -30,6 +30,7 @@ public final class Planner {
     /** The source id of a step that takes something out of storage or from a peer companion. */
     public static final String STORAGE = "playertwo:storage", PEER = "playertwo:peer";
     private static final double FETCH_COST = 0.1, PEER_COST = 0.05;
+    private static final double UNSEEN_SEARCH_BASE_COST = 3.0;
 
     private final Knowledge knowledge;
     private final AdapterRegistry adapters;
@@ -179,6 +180,18 @@ public final class Planner {
         return new Plan(consolidate(r.steps), List.of(), r.cost);
     }
 
+    /** Cost of gathering {@code actions} units from {@code src}; unseen search trips pay at least
+     *  {@link #UNSEEN_SEARCH_BASE_COST} on the trip itself rather than discounting by 0-hardness break cost. */
+    static double gatherCost(Source src, int actions, double factor, Availability availability) {
+        if (Double.isInfinite(factor)) return Double.POSITIVE_INFINITY;
+        boolean unseenSearch = availability != Availability.NONE
+                && src.kind() == Source.Kind.BLOCK
+                && src.search() != Source.Search.SEEN
+                && !availability.seen(src);
+        double firstAction = unseenSearch ? Math.max(src.cost(), UNSEEN_SEARCH_BASE_COST) : src.cost();
+        return (firstAction + Math.max(0, actions - 1) * src.cost()) * factor;
+    }
+
     /** Returns a state in which {@code count} of {@code item} have been added to (and still are in) inventory, or null. */
     private State obtain(String item, int count, State in, Deque<String> stack, int depth) {
         int have = in.have.getOrDefault(item, 0);
@@ -230,7 +243,9 @@ public final class Planner {
             // node are compared (bounded, estimate-pruned): first-found used to win, so sticks
             // came from mining 32 leaves (or hunting a witch) while crafting them was cheaper.
             List<Source> sources = new ArrayList<>(knowledge.sourcesFor(item));
-            sources.sort(Comparator.comparingDouble(src -> Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * availability.factor(src)));
+            sources.sort(Comparator.comparingDouble(src -> gatherCost(
+                    src, (int) Math.ceil(need / Math.max(src.yield(), 0.01)),
+                    Availability.effectiveFactor(src, sources, availability), availability)));
             int tried = 0;
             for (Source src : sources) {
                 if (!prefs.allowed(src.id())) continue; // protected blocks and mobs, any source kind
@@ -248,7 +263,7 @@ public final class Planner {
                         && (!src.prospectable() || anyUnexcluded)) continue;
                 double factor = Availability.effectiveFactor(src, sources, availability);
                 if (Double.isInfinite(factor)) continue;
-                double est = Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * factor;
+                double est = gatherCost(src, (int) Math.ceil(need / Math.max(src.yield(), 0.01)), factor, availability);
                 if (greedy && best != null && est >= best.cost - in.cost) break; // sorted: the rest look worse
                 if (greedy && ++tried > MAX_ALTERNATIVES) break;
                 State s = in.copy();
@@ -317,7 +332,7 @@ public final class Planner {
                     if (s == null) continue;
                 }
                 s.steps.add(new Step.Gather(item, need, src));
-                s.cost += actions * src.cost() * factor;
+                s.cost += gatherCost(src, actions, factor, availability);
                 s.have.merge(item, need, Integer::sum);
                 best = cheaper(best, s);
             }

@@ -6,6 +6,7 @@ import dev.playertwo.mc.KnowledgeLoader;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -55,6 +56,10 @@ public final class Sight {
     }
 
     public void scanSeen(Runnable refreshPoiFactors) {
+        scanSeen(refreshPoiFactors, p -> false);
+    }
+
+    public void scanSeen(Runnable refreshPoiFactors, Predicate<BlockPos> protectedBlock) {
         Map<String, Integer> counts = new HashMap<>();
         BlockPos c = me.blockPosition();
         int r = scanRadius; // same reach findBlock gathers from: planner must not call nearby ore/wheat unseen
@@ -63,7 +68,7 @@ public final class Sight {
             BlockState s = level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z));
             // No x-ray: only blocks with a clear line of sight count as seen. An exposed
             // cave ore behind stone is not knowledge a player would have.
-            if (!s.isAir() && visible(m) && (!KnowledgeLoader.grows(s.getBlock()) || KnowledgeLoader.ripe(s)))
+            if (!s.isAir() && !protectedBlock.test(m) && visible(m) && (!KnowledgeLoader.grows(s.getBlock()) || KnowledgeLoader.ripe(s)))
                 counts.merge(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString(), 1, Integer::sum);
         }
         // One sensing rule: mobs count only with line of sight, same as blocks, across pasture range.

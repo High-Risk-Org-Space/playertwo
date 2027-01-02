@@ -1338,4 +1338,35 @@ class PlannerTest {
                 && g.item().equals("minecraft:oak_log")),
                 "consuming carried birch_log on spares must not gather oak_log for extra sticks: " + p.steps());
     }
+
+    @Test
+    void unseenRareZeroHardnessBlockDoesNotBeatCraftingSticksFromLogs() {
+        k.clearSources("minecraft:oak_log");
+        k.addSource("minecraft:oak_log", new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 3.0, null, false, null, Source.Search.SURFACE));
+        k.addSource("minecraft:stick", new Source(Source.Kind.BLOCK, "minecraft:dead_bush", 1.0052, 1.0, null, false, null, Source.Search.SURFACE));
+        k.addRecipe(new Recipe("sword", "playertwo:crafting_table",
+                List.of(Ingredient.of(2, "minecraft:cobblestone"), Ingredient.of(1, "minecraft:stick")),
+                "minecraft:stone_sword", 1));
+        var seen = new SeenIndex();
+        seen.prior("minecraft:oak_log", HabitatRarity.prior(0.54));
+        seen.prior("minecraft:dead_bush", HabitatRarity.prior(0.16));
+        seen.replace(Map.of("minecraft:oak_log", 7));
+        Plan seenOak = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen).plan(
+                "minecraft:stone_sword", 1, Map.of("minecraft:cobblestone", 2, "minecraft:crafting_table", 1));
+        assertTrue(seenOak.feasible(), seenOak.toString());
+        assertTrue(seenOak.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:dead_bush")),
+                "seen oak tree must beat unseen dead_bush: " + seenOak.steps());
+        seen.replace(Map.of());
+        Plan unseenOak = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen).plan(
+                "minecraft:stone_sword", 1, Map.of("minecraft:cobblestone", 2, "minecraft:crafting_table", 1));
+        assertTrue(unseenOak.feasible(), unseenOak.toString());
+        assertTrue(unseenOak.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:dead_bush")),
+                "common unseen oak_log must beat rare unseen dead_bush: " + unseenOak.steps());
+        seen.replace(Map.of("minecraft:dead_bush", 2));
+        Plan seenBush = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen).plan(
+                "minecraft:stone_sword", 1, Map.of("minecraft:cobblestone", 2, "minecraft:crafting_table", 1));
+        assertTrue(seenBush.feasible(), seenBush.toString());
+        assertTrue(seenBush.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:dead_bush")),
+                "actually seen dead_bush remains cheap to gather: " + seenBush.steps());
+    }
 }

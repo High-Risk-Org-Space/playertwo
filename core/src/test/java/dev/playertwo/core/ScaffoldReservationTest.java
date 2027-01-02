@@ -126,4 +126,14 @@ class ScaffoldReservationTest {
         assertFalse(ScaffoldReservation.shouldSkipUnderfootOnTeardown(true, true, true, true));
         assertFalse(ScaffoldReservation.shouldSkipUnderfootOnTeardown(false, false, false, false));
     }
+
+    @Test
+    void shelterFootprintCoversStandingShelterBoxOnly() {
+        assertTrue(ScaffoldReservation.isShelterCell(0, 71, 1, 0, 70, 1));
+        assertTrue(ScaffoldReservation.isShelterCell(0, 71, 1, 1, 72, -1));
+        assertTrue(ScaffoldReservation.isShelterCell(0, 71, 1, -2, 73, 3));
+        assertFalse(ScaffoldReservation.isShelterCell(0, 71, 1, 3, 71, 1));
+        assertFalse(ScaffoldReservation.isShelterCell(0, 71, 1, 0, 69, 1));
+        assertFalse(ScaffoldReservation.isShelterCell(0, 71, 1, 0, 74, 1));
+    }
 }
