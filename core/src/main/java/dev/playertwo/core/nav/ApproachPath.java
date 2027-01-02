@@ -364,6 +364,52 @@ public final class ApproachPath {
         return dx * dx + dy * dy + dz * dz <= reach * reach;
     }
 
+    /** Predicate for testing whether a corridor cell is clear of solid walls, supported, and fluid-free. */
+    public interface CorridorChecker {
+        boolean isSolid(int x, int y, int z);
+        boolean hasFluid(int x, int y, int z);
+    }
+
+    /**
+     * Sample the horizontal corridor from {@code (x0, y0, z0)} to the center of {@code node}
+     * with lateral bounding-box clearance {@code halfWidth} so string-pulling never drives
+     * the companion's shoulder into a solid corner block.
+     */
+    public static boolean corridorClear(
+            double x0,
+            double y0,
+            double z0,
+            int[] node,
+            double halfWidth,
+            CorridorChecker checker) {
+        double x1 = node[0] + 0.5, y1 = node[1], z1 = node[2] + 0.5;
+        double dist = Math.hypot(x1 - x0, z1 - z0);
+        int steps = Math.max(1, (int) Math.ceil(dist / 0.25));
+        for (int i = 1; i <= steps; i++) {
+            double t = (double) i / steps;
+            double x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, z = z0 + (z1 - z0) * t;
+            int fx = (int) Math.floor(x);
+            int fy = (int) Math.floor(y + 0.1);
+            int fz = (int) Math.floor(z);
+            int minX = (int) Math.floor(x - halfWidth);
+            int maxX = (int) Math.floor(x + halfWidth);
+            int minZ = (int) Math.floor(z - halfWidth);
+            int maxZ = (int) Math.floor(z + halfWidth);
+            for (int bx = minX; bx <= maxX; bx++) {
+                for (int bz = minZ; bz <= maxZ; bz++) {
+                    if (checker.isSolid(bx, fy, bz) || checker.isSolid(bx, fy + 1, bz)) {
+                        return false;
+                    }
+                }
+            }
+            if (!checker.isSolid(fx, fy - 1, fz) && !checker.isSolid(fx, fy - 2, fz)) return false;
+            if (checker.hasFluid(fx, fy, fz)
+                    || checker.hasFluid(fx, fy - 1, fz)
+                    || checker.hasFluid(fx, fy - 2, fz)) return false;
+        }
+        return true;
+    }
+
     private static double heuristic(Node n, int[] target, double reach) {
         double dx = n.x() - target[0], dy = n.y() + 1.62 - (target[1] + 0.5), dz = n.z() - target[2];
         return Math.max(0, Math.sqrt(dx * dx + dy * dy + dz * dz) - reach);

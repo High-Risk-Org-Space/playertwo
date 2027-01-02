@@ -29,6 +29,7 @@ public interface NavigationHost {
 
     // --- Package-private dev.playertwo.mc bridges ---
     void keepHere();
+    void keepActiveArea();
     void keepDestination(String dimension, BlockPos at);
     boolean mayBreak(String blockId);
     boolean teleportEnabled();

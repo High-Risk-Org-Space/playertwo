@@ -2255,6 +2255,7 @@ final class EntityBody implements Body {
         public boolean debugOn() { return DebugLog.on(); }
         public BlockPos nearestDrySpot() { return EntityBody.this.nearestDrySpot(); }
         public void diag(String why) { EntityBody.this.diag(why); }
+        public void keepActiveArea() { AreaKeeper.keep(me); AreaKeeper.keepHere(me); }
         public void clearScaffold() { placer.scaffoldReservation().clearScaffold(); }
         public boolean mineCell(BlockPos cell) { return EntityBody.this.mineCell(cell); }
         public boolean open(BlockPos p) { return EntityBody.this.open(p); }
@@ -2636,6 +2637,7 @@ final class EntityBody implements Body {
     /** Navigation owner reads/writes shared body state and cross-owner helpers through this. */
     private final class NavigationAccess implements dev.playertwo.mc.category.navigation.NavigationHost {
         public void keepHere() { AreaKeeper.keepHere(me); }
+        public void keepActiveArea() { AreaKeeper.keep(me); AreaKeeper.keepHere(me); }
         public void keepDestination(String dimension, BlockPos at) { AreaKeeper.keepDestination(level().getServer(), dimension, at); }
         public boolean mayBreak(String blockId) { return PrefsStore.PREFS.mayBreak(blockId); }
         public boolean teleportEnabled() { return SettingsStore.SETTINGS.teleport; }

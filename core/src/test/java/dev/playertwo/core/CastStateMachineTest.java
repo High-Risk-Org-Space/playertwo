@@ -121,4 +121,39 @@ class CastStateMachineTest {
         assertEquals("", sm.sourceId());
         assertNull(sm.dryTarget());
     }
+
+    @Test
+    void dryShoreAgreementPreventsTwoBlockPingPongAndCommitsToDescent() {
+        assertEquals(2, CastStateMachine.DRY_SHORE_MIN_NEIGHBORS);
+        CastStateMachine sm = new CastStateMachine();
+        sm.ensureSource("minecraft:obsidian");
+        sm.transition(Phase.FIND_LAVA, "filled water bucket");
+
+        // Wet shoreline edge near surface needs relocation; a cell satisfying the shared
+        // dry-landing threshold does not.
+        assertTrue(sm.needsDryShore(false, true, true, false));
+        assertFalse(sm.needsDryShore(false, true, true, true));
+
+        // Walking toward an inland dryTarget: an intermediate non-inland dry cell
+        // must not abort the walk two blocks short.
+        sm.setDryTarget(new Cell(87, 63, -90), "relocating to inland shore");
+        assertEquals(Phase.MOVE_TO_DRY_SHORE, sm.phase());
+        assertFalse(sm.isDryTargetReached(true, false, true, true, false, false, true));
+
+        // Arriving at dryTarget (or stepping onto an inland cell) commits directly to DESCEND_TO_LAVA.
+        assertTrue(sm.isDryTargetReached(true, false, true, true, true, false, true));
+        Transition landed = sm.completeDryTarget("landed on dry shore");
+        assertNotNull(landed);
+        assertEquals(Phase.MOVE_TO_DRY_SHORE, landed.from());
+        assertEquals(Phase.DESCEND_TO_LAVA, landed.to());
+        assertNull(sm.dryTarget());
+
+        // Once committed to DESCEND_TO_LAVA on dry ground, stairDown mining the step ahead
+        // (dropping dryLanding to false) must not bounce back to MOVE_TO_DRY_SHORE.
+        assertFalse(sm.needsDryShore(false, true, true, false));
+
+        // Actually flooding or losing dry footing re-triggers relocation.
+        assertTrue(sm.needsDryShore(true, true, true, false));
+        assertTrue(sm.needsDryShore(false, false, true, true));
+    }
 }

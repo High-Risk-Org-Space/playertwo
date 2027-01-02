@@ -80,14 +80,21 @@ public final class Navigation {
         double d = me.blockPosition().distSqr(to);
         travelGate.observeMin(me.tickCount, d, 4.0, "target=" + to.toShortString() + " distSq=" + (int) d);
         if (host.teleportEnabled() && level().hasChunkAt(to)) {
-            var trip = travelGate.tripAndAcknowledge(me.tickCount, 300);
-            if (trip != null) {
-                BlockPos spot = to;
-                for (int up = 0; up < 5 && !open(spot); up++) spot = spot.above();
-                host.event("nav", "travel", "teleport", spot, trip.message());
-                me.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
-                host.scaffoldReservation().clearScaffold();
-                return;
+            if (!level().isPositionEntityTicking(to)) {
+                host.keepDestination(dimensionId(), to);
+            } else {
+                var trip = travelGate.tripAndAcknowledge(me.tickCount, 300);
+                if (trip != null) {
+                    BlockPos spot = to;
+                    for (int up = 0; up < 5 && (!open(spot) || !open(spot.above())); up++) spot = spot.above();
+                    if (open(spot) && open(spot.above())) {
+                        host.event("nav", "travel", "teleport", spot, trip.message());
+                        me.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
+                        host.keepActiveArea();
+                        host.scaffoldReservation().clearScaffold();
+                        return;
+                    }
+                }
             }
         }
         // Unified navigation at any range (segmented goto): no 16-block vanilla hops.
@@ -633,6 +640,7 @@ public final class Navigation {
         waterFrom = null;
         host.dbg("stuck in water: teleporting to " + dry.toShortString());
         me.teleportTo(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5);
+        host.keepActiveArea();
         host.scaffoldReservation().clearScaffold();
         me.getNavigation().stop();
     }
@@ -1113,26 +1121,15 @@ public final class Navigation {
     }
 
     public boolean corridorClear(int[] node) {
-        double x0 = me.getX(), y0 = me.getY(), z0 = me.getZ();
-        double x1 = node[0] + 0.5, y1 = node[1], z1 = node[2] + 0.5;
-        double dist = Math.hypot(x1 - x0, z1 - z0);
-        int steps = Math.max(1, (int) Math.ceil(dist / 0.25));
-        for (int i = 1; i <= steps; i++) {
-            double t = (double) i / steps;
-            double x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, z = z0 + (z1 - z0) * t;
-            BlockPos feet = BlockPos.containing(x, y + 0.1, z);
-            if (solid(feet) || solid(feet.above())) return false;
-            // Floor within one step below the line: a drop or gap on the line means the
-            // pull would steer over air the plan intended to bridge or step around.
-            if (!solid(feet.below()) && !solid(feet.below(2))) return false;
-            // No fluid under the line either: floor two below with lava between
-            // steered the body over a lava canopy it then fell into (seed 63,
-            // run 51243071554, died of lava at 12.40,-56.63,6.70).
-            if (!level().getFluidState(feet).isEmpty()
-                    || !level().getFluidState(feet.below()).isEmpty()
-                    || !level().getFluidState(feet.below(2)).isEmpty()) return false;
-        }
-        return true;
+        return ApproachPath.corridorClear(me.getX(), me.getY(), me.getZ(), node, 0.30,
+                new ApproachPath.CorridorChecker() {
+                    @Override public boolean isSolid(int x, int y, int z) {
+                        return solid(new BlockPos(x, y, z));
+                    }
+                    @Override public boolean hasFluid(int x, int y, int z) {
+                        return !level().getFluidState(new BlockPos(x, y, z)).isEmpty();
+                    }
+                });
     }
 
     private boolean isWalledTurn(int idx) {

@@ -339,7 +339,7 @@ final class Explorer {
         if ((close && !itemThere) || me.tickCount > phaseUntil || !itemThere && me.tickCount > phaseUntil - 320) {
             return decide();
         }
-        body.travel(drop);
+        body.travelNav(drop);
         return Status.RUNNING;
     }
 
@@ -426,7 +426,7 @@ final class Explorer {
         double dx = aim.x() - at.x(), dz = aim.z() - at.z();
         double len = Math.max(1, Math.hypot(dx, dz));
         if (me.tickCount % 20 == 0) AreaKeeper.keepAhead(me, dx / len, dz / len);
-        body.travel(waypoint(aim));
+        body.travelNav(waypoint(aim));
         return Status.RUNNING;
     }
 
@@ -566,7 +566,7 @@ final class Explorer {
             cachedPortal = portal;
         }
         if (portal != null) {
-            if (me.blockPosition().distSqr(portal) > 30 * 30) { body.travel(portal); return Status.RUNNING; }
+            if (me.blockPosition().distSqr(portal) > 30 * 30) { body.travelNav(portal); return Status.RUNNING; }
             return body.navigate("minecraft:the_end", null);
         }
         if (nearestFrame != null) {
@@ -593,7 +593,7 @@ final class Explorer {
                 body.dbg("end: " + endTrip.message() + "; digging staircase toward frame");
                 return digStair();
             }
-            body.travel(nearestFrame);
+            body.travelNav(nearestFrame);
             return Status.RUNNING;
         }
         // No frames in loaded chunks: dig down from here, scanning as we go.

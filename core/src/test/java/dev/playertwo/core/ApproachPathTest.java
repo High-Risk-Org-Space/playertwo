@@ -396,4 +396,24 @@ class ApproachPathTest {
         assertEquals(0, plan.placements(), "swimming 6 cells must place zero scaffold blocks: " + plan.nodes());
         assertTrue(plan.nodes().stream().allMatch(n -> n[1] == 16), "stays in channel at y=16");
     }
+
+    @Test
+    void corridorClearRejectsShoulderWallClipAndAllowsCenteredCorridor() {
+        // Reproduces finale seed 777: body at (7.16, 85, -315.70) aiming toward (7, 85, -320)
+        // with solid flank walls at x=6 and x=8 starting at z=-317.
+        ApproachPath.CorridorChecker corridor = new ApproachPath.CorridorChecker() {
+            @Override public boolean isSolid(int x, int y, int z) {
+                if (y == 84 && x == 7) return true; // floor along corridor
+                return (y == 85 || y == 86) && (x == 6 || x == 8) && z <= -317;
+            }
+            @Override public boolean hasFluid(int x, int y, int z) {
+                return false;
+            }
+        };
+        int[] farNode = new int[]{7, 85, -320};
+        assertFalse(ApproachPath.corridorClear(7.16, 85.0, -315.70, farNode, 0.30, corridor),
+                "off-center body whose 0.30 hitbox clips (6,85,-317) must not string-pull past lane alignment");
+        assertTrue(ApproachPath.corridorClear(7.50, 85.0, -315.70, farNode, 0.30, corridor),
+                "centered body in a 1-wide corridor keeps clear string-pulling");
+    }
 }

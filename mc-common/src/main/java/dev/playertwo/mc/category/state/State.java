@@ -47,6 +47,7 @@ public final class State {
         if (dry == null) return;
         host.diag("teleporting to " + dry.toShortString());
         me.teleportTo(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5);
+        host.keepActiveArea();
         host.clearScaffold();
         me.getNavigation().stop();
     }

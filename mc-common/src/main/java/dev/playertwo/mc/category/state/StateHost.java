@@ -47,6 +47,7 @@ public interface StateHost {
     // Helpers
     BlockPos nearestDrySpot();
     void diag(String why);
+    void keepActiveArea();
     void clearScaffold();
     boolean mineCell(BlockPos cell);
     boolean open(BlockPos p);
