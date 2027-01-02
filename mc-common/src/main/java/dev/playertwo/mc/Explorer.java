@@ -725,6 +725,29 @@ final class Explorer {
         return null;
     }
 
+    private void diveToward(BlockPos target) {
+        if (!me.isInWater()) {
+            body.travelNav(target);
+            return;
+        }
+        me.getNavigation().stop();
+        double dx = (target.getX() + 0.5) - me.getX();
+        double dz = (target.getZ() + 0.5) - me.getZ();
+        double horiz = Math.hypot(dx, dz);
+        if (horiz > 0.2 && me.getY() > target.getY() + 1.0) {
+            double vx = dx / horiz * 0.14;
+            double vz = dz / horiz * 0.14;
+            double vy = Math.max(me.getDeltaMovement().y, 0.0);
+            me.setDeltaMovement(vx, vy, vz);
+            return;
+        }
+        me.suppressFloatThisTick();
+        double vx = horiz > 0.1 ? dx / horiz * 0.08 : 0.0;
+        double vz = horiz > 0.1 ? dz / horiz * 0.08 : 0.0;
+        double vy = me.getY() > target.getY() + 0.1 ? -0.30 : me.getDeltaMovement().y;
+        me.setDeltaMovement(vx, vy, vz);
+    }
+
     private Status stepSeafloorEntry() {
         if (seafloorUntil == 0) seafloorUntil = me.tickCount + 2400;
         ServerLevel level = body.level();
@@ -732,7 +755,7 @@ final class Explorer {
         if (me.tickCount > seafloorUntil) return abortSeafloorEntry(level, entry);
         if (!seafloorCapped) {
             if (me.getBlockY() > entry.getY() - 3 && me.blockPosition().distSqr(entry) > 12) {
-                body.travelNav(entry);
+                diveToward(entry);
                 return Status.RUNNING;
             }
             for (int dy = 1; dy <= 3; dy++) {
@@ -747,7 +770,7 @@ final class Explorer {
             BlockPos roof = entry.below();
             if (me.getBlockY() > entry.getY() - 3
                     || me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(roof))) {
-                body.travelNav(entry.below(3));
+                diveToward(entry.below(3));
                 return Status.RUNNING;
             }
             if (!level.getBlockState(roof).isSolid() || !level.getFluidState(roof).isEmpty()) {

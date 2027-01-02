@@ -155,6 +155,10 @@ public class CompanionEntity extends CompanionBase {
         super.travel(input);
     }
 
+    private int suppressFloatUntil = -1;
+    public void suppressFloatThisTick() { suppressFloatUntil = tickCount + 1; setJumping(false); }
+    private boolean floatSuppressed() { return tickCount <= suppressFloatUntil; }
+
     @Override
     protected void registerGoals() {
         // Do not auto-float into a 2-high ceiling (y+2 solid), which pins the 1.8-tall hitbox against tunnel roofs.
@@ -163,8 +167,8 @@ public class CompanionEntity extends CompanionBase {
                 var roof = blockPosition().above(2);
                 return !level().getBlockState(roof).getCollisionShape(level(), roof).isEmpty();
             }
-            @Override public boolean canUse() { return super.canUse() && !blockedCeiling(); }
-            @Override public boolean canContinueToUse() { return !blockedCeiling() && isInWater(); }
+            @Override public boolean canUse() { return super.canUse() && !blockedCeiling() && !floatSuppressed(); }
+            @Override public boolean canContinueToUse() { return !blockedCeiling() && !floatSuppressed() && isInWater(); }
         });
     }
 
