@@ -109,4 +109,24 @@ public final class Exploration {
         }
         return out;
     }
+
+    /**
+     * Centered expanding square spiral around {@code origin} covering all four quadrants (+X, +Z, -X, -Z) with
+     * spacing {@code step} for {@code rings} rings. For {@code step=160, rings=3}, the spiral spans +-480 in both
+     * X and Z (3,200 blocks for rings 1-2, 6,720 blocks total).
+     */
+    public static List<Point> fortressSpiral(Point origin, double step, int rings) {
+        List<Point> out = new ArrayList<>();
+        double x = origin.x, z = origin.z;
+        int len = 1;
+        for (int r = 0; r < rings; r++) {
+            x += len * step; out.add(new Point(x, z));
+            z += len * step; out.add(new Point(x, z));
+            len++;
+            x -= len * step; out.add(new Point(x, z));
+            z -= len * step; out.add(new Point(x, z));
+            len++;
+        }
+        return out;
+    }
 }

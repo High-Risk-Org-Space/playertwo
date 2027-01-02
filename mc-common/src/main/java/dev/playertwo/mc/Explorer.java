@@ -21,6 +21,7 @@ import net.minecraft.world.entity.monster.Blaze;
 import net.minecraft.world.entity.projectile.EyeOfEnder;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -51,10 +52,10 @@ final class Explorer {
     private static final int MAX_THROWS = 6;
     private static final double FIRST_FORWARD = 160, FIRST_SIDE = 96;
     private static final double MAX_LEG = 256, CLOSE_ENOUGH = 40;
-    private static final Set<String> FORTRESS_BLOCKS = Set.of(
-            "minecraft:nether_bricks", "minecraft:cracked_nether_bricks", "minecraft:chiseled_nether_bricks",
-            "minecraft:nether_brick_fence", "minecraft:nether_brick_stairs", "minecraft:nether_brick_slab",
-            "minecraft:nether_brick_wall", "minecraft:nether_wart");
+    private static final Set<Block> FORTRESS_BLOCK_SET = Set.of(
+            Blocks.NETHER_BRICKS, Blocks.CRACKED_NETHER_BRICKS, Blocks.CHISELED_NETHER_BRICKS,
+            Blocks.NETHER_BRICK_FENCE, Blocks.NETHER_BRICK_STAIRS, Blocks.NETHER_BRICK_SLAB,
+            Blocks.NETHER_BRICK_WALL, Blocks.NETHER_WART);
     private static final Set<String> STRONGHOLD_BLOCKS = Set.of(
             "minecraft:mossy_stone_bricks", "minecraft:cracked_stone_bricks", "minecraft:end_portal_frame");
 
@@ -160,8 +161,12 @@ final class Explorer {
             int distance = goal.distance() > 0 ? goal.distance() : DEFAULT_LEG;
             beginLeg(origin.plus(heading[0] * distance, heading[1] * distance), "done");
         } else if (goal.kind().equals("fortress")) {
-            sweep = Exploration.fortressSweep(origin, DEFAULT_LEG, 384, 6);
-            beginLeg(sweep.get(sweepAt++), "sweep");
+            if (!body.dimensionId().equals("minecraft:the_nether")) {
+                phase = "fortress_wrong_dim";
+            } else {
+                sweep = Exploration.fortressSpiral(origin, 160, 3);
+                beginLeg(sweep.get(sweepAt++), "sweep");
+            }
         } else if (goal.kind().equals("nether") || goal.kind().equals("overworld")) {
             phase = "portal";
         } else if (goal.kind().equals("end")) {
@@ -184,24 +189,27 @@ final class Explorer {
         if (task.kind().equals("nether") || task.kind().equals("overworld"))
             return portalStep(task.kind().equals("nether") ? "minecraft:the_nether" : "minecraft:overworld");
         if (task.kind().equals("end")) return endStep();
+        if (task.kind().equals("fortress") && !body.dimensionId().equals("minecraft:the_nether")) {
+            body.fail("nether fortresses are in the nether, and I'm not");
+            return Status.FAILED;
+        }
         // Structure blocks in already-loaded chunks end the search wherever in it we are.
-        if (me.tickCount % 10 == 0 && Budget.heavy(body.level())) {
-            if (task.kind().equals("fortress")) {
-                BlockPos found = scan(FORTRESS_BLOCKS, 28, 6);
-                if (found == null && !body.level().getEntitiesOfClass(Blaze.class, me.getBoundingBox().inflate(32)).isEmpty())
-                    found = me.blockPosition();
-                if (found != null && !headingToFound) {
-                    headingToFound = true;
-                    body.say("Nether brick this way - that should be the fortress, around " + found.getX() + ", " + found.getZ() + ".");
-                    beginLeg(new Point(found.getX(), found.getZ()), "found");
-                }
-            } else if (task.kind().equals("stronghold") && throwsUsed > 0) {
-                BlockPos found = scan(STRONGHOLD_BLOCKS, 20, 4);
-                if (found != null) {
-                    body.say("Stronghold blocks here, around " + found.getX() + ", " + found.getZ() + " - this is it.");
-                    me.getNavigation().stop();
-                    return Status.SUCCESS;
-                }
+        if (me.tickCount % 20 == 0 && Budget.heavy(body.level()) && task.kind().equals("fortress")) {
+            BlockPos found = scanBlocks(FORTRESS_BLOCK_SET, 48, 24, 6);
+            if (found == null && !body.level().getEntitiesOfClass(Blaze.class, me.getBoundingBox().inflate(32)).isEmpty())
+                found = me.blockPosition();
+            if (found != null && !headingToFound) {
+                headingToFound = true;
+                body.say("Nether brick this way - that should be the fortress, around " + found.getX() + ", " + found.getZ() + ".");
+                beginLeg(new Point(found.getX(), found.getZ()), "found");
+            }
+        } else if (me.tickCount % 10 == 0 && Budget.heavy(body.level())
+                && task.kind().equals("stronghold") && throwsUsed > 0) {
+            BlockPos found = scan(STRONGHOLD_BLOCKS, 20, 4);
+            if (found != null) {
+                body.say("Stronghold blocks here, around " + found.getX() + ", " + found.getZ() + " - this is it.");
+                me.getNavigation().stop();
+                return Status.SUCCESS;
             }
         }
         return switch (phase) {
@@ -733,6 +741,28 @@ final class Explorer {
      * least {@code need} samples hit, else null. Sampling every second block keeps this to a few thousand
      * lookups, and a fortress/stronghold has far more of its blocks than the threshold.
      */
+    private BlockPos scanBlocks(Set<Block> wanted, int radius, int dy, int need) {
+        BlockPos c = me.blockPosition();
+        int hits = 0;
+        int cap = need * 2;
+        long sx = 0, sy = 0, sz = 0;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        outer:
+        for (int x = -radius; x <= radius; x += 2) for (int z = -radius; z <= radius; z += 2) {
+            if (!body.level().hasChunk((c.getX() + x) >> 4, (c.getZ() + z) >> 4)) continue;
+            for (int y = -dy; y <= dy; y += 2) {
+                m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
+                if (wanted.contains(body.level().getBlockState(m).getBlock()) && body.visible(m)) {
+                    hits++; sx += m.getX(); sy += m.getY(); sz += m.getZ();
+                    if (hits >= cap) break outer;
+                }
+            }
+        }
+        if (hits < need) return null;
+        body.dbg("explore: " + hits + " structure-block samples nearby");
+        return new BlockPos((int) (sx / hits), (int) (sy / hits), (int) (sz / hits));
+    }
+
     private BlockPos scan(Set<String> wanted, int radius, int need) {
         BlockPos c = me.blockPosition();
         int hits = 0;

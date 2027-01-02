@@ -62,6 +62,35 @@ class ExplorationTest {
     }
 
     @Test
+    void fortressSpiralExpandsAcrossAllFourQuadrants() {
+        Point origin = new Point(0, 0);
+        List<Point> spiral = Exploration.fortressSpiral(origin, 160, 3);
+        assertEquals(12, spiral.size());
+        assertEquals(new Point(160, 0), spiral.get(0));
+        assertEquals(new Point(160, 160), spiral.get(1));
+        assertEquals(new Point(-160, 160), spiral.get(2));
+        assertEquals(new Point(-160, -160), spiral.get(3));
+        assertEquals(new Point(480, 480), spiral.get(9));
+        assertEquals(new Point(-480, -480), spiral.get(11));
+
+        boolean posX = false, negX = false, posZ = false, negZ = false;
+        double total = 0;
+        Point prev = origin;
+        for (int i = 0; i < spiral.size(); i++) {
+            Point p = spiral.get(i);
+            double leg = prev.dist(p);
+            assertTrue(leg > 0 && leg % 160 == 0, "leg should be a positive multiple of step: " + leg);
+            total += leg;
+            if (i == 7) assertEquals(3200.0, total, 1e-6);
+            posX |= p.x() > 0; negX |= p.x() < 0;
+            posZ |= p.z() > 0; negZ |= p.z() < 0;
+            prev = p;
+        }
+        assertEquals(6720.0, total, 1e-6);
+        assertTrue(posX && negX && posZ && negZ);
+    }
+
+    @Test
     void compassWordsMatchTheMap() {
         assertEquals("east", new Bearing(new Point(0, 0), 1, 0).compass());
         assertEquals("northwest", new Bearing(new Point(0, 0), -1, -1).compass());
