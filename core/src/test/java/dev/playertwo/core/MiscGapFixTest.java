@@ -183,7 +183,7 @@ class MiscGapFixTest {
             public Status followOwner(double d) { return Status.RUNNING; }
             public Status stay() { return Status.RUNNING; }
             public void say(String m) {}
-            public List<String> wornOut() { return List.of("minecraft:diamond_pickaxe"); }
+            public Set<String> wornOut() { return Set.of("minecraft:diamond_pickaxe"); }
             public int freeSlots() { return 2; }
             public boolean awayFromBase() { return true; }
             public Status returnToBase(String reason) {
