@@ -715,11 +715,19 @@ final class Explorer {
         seafloorUntil = 0;
     }
 
-    private Status abortSeafloorEntry(ServerLevel level, BlockPos entry) {
+    private void destroyAndAbsorb(BlockPos c, BlockState st) {
+        var fake = body.fakePlayer();
+        fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, body.equipBestTool(st));
+        fake.gameMode.destroyBlock(c);
+        fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.ItemStack.EMPTY);
+        body.absorbFresh(new net.minecraft.world.phys.AABB(c).inflate(3.0));
+    }
+
+    private Status abortSeafloorEntry(ServerLevel level, BlockPos entry, String reason) {
         boolean inWater = me.isInWater() || !level.getFluidState(me.blockPosition()).isEmpty();
         clearSeafloorEntry();
         if (inWater) {
-            body.fail("couldn't complete seafloor entry at " + entry.toShortString());
+            body.fail("couldn't complete seafloor entry at " + entry.toShortString() + " (" + reason + ")");
             return Status.FAILED;
         }
         return null;
@@ -752,7 +760,7 @@ final class Explorer {
         if (seafloorUntil == 0) seafloorUntil = me.tickCount + 2400;
         ServerLevel level = body.level();
         BlockPos entry = seafloorTarget;
-        if (me.tickCount > seafloorUntil) return abortSeafloorEntry(level, entry);
+        if (me.tickCount > seafloorUntil) return abortSeafloorEntry(level, entry, "timeout");
         if (!seafloorCapped) {
             if (me.getBlockY() > entry.getY() - 3 && me.blockPosition().distSqr(entry) > 12) {
                 diveToward(entry);
@@ -762,8 +770,8 @@ final class Explorer {
                 BlockPos c = entry.below(dy);
                 BlockState st = level.getBlockState(c);
                 if (!st.isAir() && st.getFluidState().isEmpty() && !st.is(Blocks.BEDROCK)) {
-                    if (!body.mayChange(c)) return abortSeafloorEntry(level, entry);
-                    body.fakePlayer().gameMode.destroyBlock(c);
+                    if (!body.mayChange(c)) return abortSeafloorEntry(level, entry, "cannot modify " + c.toShortString());
+                    destroyAndAbsorb(c, st);
                     return Status.RUNNING;
                 }
             }
@@ -775,8 +783,23 @@ final class Explorer {
             }
             if (!level.getBlockState(roof).isSolid() || !level.getFluidState(roof).isEmpty()) {
                 String scaffold = body.scaffoldItem();
-                if (scaffold == null || !body.mayChange(roof) || !body.placeScaffold(roof, scaffold)) {
-                    return abortSeafloorEntry(level, entry);
+                if (scaffold == null) {
+                    for (int dy = 4; dy <= 5; dy++) {
+                        BlockPos c = entry.below(dy);
+                        BlockState st = level.getBlockState(c);
+                        if (!st.isAir() && st.getFluidState().isEmpty() && !st.is(Blocks.BEDROCK)) {
+                            if (!body.mayChange(c)) return abortSeafloorEntry(level, entry, "cannot modify " + c.toShortString());
+                            destroyAndAbsorb(c, st);
+                            return Status.RUNNING;
+                        }
+                    }
+                    return abortSeafloorEntry(level, entry, "no scaffold block to cap roof");
+                }
+                if (!body.mayChange(roof)) {
+                    return abortSeafloorEntry(level, entry, "cannot modify " + roof.toShortString());
+                }
+                if (!body.placeScaffold(roof, scaffold)) {
+                    return abortSeafloorEntry(level, entry, "placeScaffold failed at " + roof.toShortString());
                 }
             }
             if (level.getBlockState(roof).isSolid() && level.getFluidState(roof).isEmpty()) {
@@ -787,20 +810,22 @@ final class Explorer {
             }
             return Status.RUNNING;
         }
-        if (!level.getFluidState(entry.below(2)).isEmpty() || !level.getFluidState(entry.below(3)).isEmpty()) {
-            if (me.tickCount > seafloorDrainUntil) {
-                body.dbg("end: seafloor shaft did not drain after capping roof");
-                return abortSeafloorEntry(level, entry);
+        for (int dy = 2; dy <= 5; dy++) {
+            if (!level.getFluidState(entry.below(dy)).isEmpty()) {
+                if (me.tickCount > seafloorDrainUntil) {
+                    body.dbg("end: seafloor shaft did not drain after capping roof");
+                    return abortSeafloorEntry(level, entry, "shaft did not drain");
+                }
+                body.patient();
+                return Status.RUNNING;
             }
-            body.patient();
-            return Status.RUNNING;
         }
         for (int dy = 4; dy <= 5; dy++) {
             BlockPos c = entry.below(dy);
             BlockState st = level.getBlockState(c);
             if (!st.isAir() && st.getFluidState().isEmpty() && !st.is(Blocks.BEDROCK)) {
-                if (!body.mayChange(c)) return abortSeafloorEntry(level, entry);
-                body.fakePlayer().gameMode.destroyBlock(c);
+                if (!body.mayChange(c)) return abortSeafloorEntry(level, entry, "cannot modify " + c.toShortString());
+                destroyAndAbsorb(c, st);
                 return Status.RUNNING;
             }
         }
@@ -839,7 +864,7 @@ final class Explorer {
                 body.fail("I'm not allowed to dig through " + cell.toShortString());
                 return Status.FAILED;
             }
-            body.fakePlayer().gameMode.destroyBlock(cell);
+            destroyAndAbsorb(cell, state);
             return Status.RUNNING;
         }
         body.travelNav(feet); // goto(frameCell) through unified navigation, not a vanilla hop
