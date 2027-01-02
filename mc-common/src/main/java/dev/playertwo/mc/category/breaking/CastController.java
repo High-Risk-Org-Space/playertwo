@@ -247,7 +247,11 @@ public final class CastController {
             return null;
         }
 
-        if (!state.needsDryShore(me.isInWater(), dryStandable, nearSurface, dryLanding)) return null;
+        boolean wetUnderground = me.isInWater()
+                || !level.getFluidState(p).isEmpty()
+                || !level.getFluidState(p.above()).isEmpty()
+                || !level.getFluidState(p.below()).isEmpty();
+        if (!state.needsDryShore(me.isInWater(), dryStandable, nearSurface, dryLanding, wetUnderground)) return null;
 
         if (dryTarget == null && (scan || state.phase() != Phase.MOVE_TO_DRY_SHORE)) {
             Predicate<BlockPos> blocked = pos -> host.isSkipped(pos)
