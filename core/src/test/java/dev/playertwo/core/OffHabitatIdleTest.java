@@ -23,11 +23,11 @@ final class OffHabitatIdleTest {
         Knowledge knowledge = new Knowledge();
         knowledge.addTag("#playertwo:tool/axe/stone", List.of("minecraft:stone_axe"));
         knowledge.addSource("minecraft:stick", new Source(
-                Source.Kind.MOB, "minecraft:witch", 1.0, 6.0, null, false, null, Source.Search.WANDER, List.of(), false));
+                Source.Kind.MOB, "minecraft:witch", 1.0, 6.0, null, false, null, Source.Search.SURFACE, List.of(), false));
         knowledge.addSource("minecraft:cobblestone", new Source(
                 Source.Kind.BLOCK, "minecraft:stone", 1.0, 2.0, "pickaxe:wood", true, null, Source.Search.PROSPECT, List.of(), true));
         knowledge.addSource("minecraft:ghast_tear", new Source(
-                Source.Kind.MOB, "minecraft:ghast", 1.0, 8.0, null, false, null, Source.Search.WANDER, List.of(), false));
+                Source.Kind.MOB, "minecraft:ghast", 1.0, 8.0, null, false, null, Source.Search.SURFACE, List.of(), false));
         knowledge.addRecipe(new Recipe(
                 "minecraft:stone_axe", "minecraft:crafting",
                 List.of(

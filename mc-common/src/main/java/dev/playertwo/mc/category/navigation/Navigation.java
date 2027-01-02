@@ -257,8 +257,8 @@ public final class Navigation {
                 host.placeScaffold(a, host.scaffoldItem());
             } else {
                 BlockPos land = null;
-                for (int dy = 0; dy <= 3; dy++) {
-                    BlockPos cand = a.below(dy);
+                for (int drop = 0; drop <= 3; drop++) {
+                    BlockPos cand = a.below(drop);
                     if (solid(cand.below())) { land = cand; break; }
                 }
                 if (land != null
