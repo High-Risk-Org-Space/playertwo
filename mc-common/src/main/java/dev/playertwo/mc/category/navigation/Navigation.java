@@ -69,6 +69,7 @@ public final class Navigation {
     public String cellFingerprint(BlockPos p) {
         return blockName(p.below()) + "/" + cellState(p) + "/" + blockName(p.above())
                 + "|chunk=" + (me.getBlockX() >> 4) + "," + (me.getBlockZ() >> 4)
+                + "|surf=" + host.surfaceHere()
                 + "|" + host.capabilityFingerprint();
     }
 
@@ -351,9 +352,22 @@ public final class Navigation {
         if (base == null) base = host.poiAt(dev.playertwo.core.work.Pois.Kind.STORAGE);
         if (base == null) { host.event("nav", "returnToBase", "no-base-poi", null, reason); return Status.FAILED; }
         if (me.blockPosition().distSqr(base) <= 16) { baseReturnTarget = null; return Status.SUCCESS; }
+        if (host.escaping() && ascend()) { host.pendingAbort(false); host.markWork(); return Status.RUNNING; }
         if (host.stuckAbort()) {
             baseReturnTarget = null;
             host.event("nav", "returnToBase", "aborted", base, "stuck during base return: " + reason);
+            return Status.FAILED;
+        }
+        if (skipBlocked(base)) {
+            if (!level().dimensionType().hasCeiling() && (!host.surfaceHere() || host.enclosedHere())
+                    && !me.isInWater() && !escapeCoolingDown()) {
+                host.escaping(true);
+                host.event("escape", "returnToBase", "start", base, "base skipBlocked underground: " + reason);
+                ascend();
+                return Status.RUNNING;
+            }
+            host.event("nav", "returnToBase", "base-skipped", base, "base is skipBlocked: " + reason);
+            baseReturnTarget = null;
             return Status.FAILED;
         }
         if (!base.equals(baseReturnTarget)) {
