@@ -640,14 +640,31 @@ final class Explorer {
         return digStair();
     }
 
+    private boolean isBlockedBySurfaceWater(ServerLevel level, BlockPos p) {
+        if (!level.getFluidState(p).isEmpty()
+                || !level.getFluidState(p.above()).isEmpty()
+                || !level.getFluidState(p.below()).isEmpty()) return true;
+        boolean adjFluid = false;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            if (!level.getFluidState(p.relative(d)).isEmpty()
+                    || !level.getFluidState(p.below().relative(d)).isEmpty()) {
+                adjFluid = true;
+                break;
+            }
+        }
+        if (!adjFluid) return false;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            if (DryShoreLocator.isSafeDryStairStep(level, p, d.getStepX(), d.getStepZ())) return false;
+        }
+        return true;
+    }
+
     /** Avoid burning shaft starts in open ocean water: locate dry shore or shallow seafloor via DryShoreLocator. */
     private Status handleSurfaceWater() {
         if (seafloorTarget != null) return stepSeafloorEntry();
         BlockPos p = me.blockPosition();
         if (body.level().dimensionType().hasCeiling() || p.getY() < 52) return null;
-        if (body.level().getFluidState(p).isEmpty()
-                && body.level().getFluidState(p.above()).isEmpty()
-                && body.level().getFluidState(p.below()).isEmpty()) return null;
+        if (!isBlockedBySurfaceWater(body.level(), p)) return null;
         DryShoreLocator.Result dryRes = findDryShaftSite();
         if (dryRes.found()) {
             Point dry = new Point(dryRes.pos().getX() + 0.5, dryRes.pos().getZ() + 0.5);
