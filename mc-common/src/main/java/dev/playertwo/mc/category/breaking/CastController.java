@@ -261,8 +261,10 @@ public final class CastController {
                     ? DryShoreLocator.findDryShore(level, p, 128, 48,
                             level.getMinBuildHeight() + 1, level.getMaxBuildHeight() - 2,
                             CastStateMachine.DRY_SHORE_MIN_NEIGHBORS, true, 0, blocked)
-                    : DryShoreLocator.findLocalDry(level, p, 10, -3, 8, 0, false,
-                            pos -> blocked.test(pos) || (!hasCeiling && pos.getY() >= host.surfaceAround() - 6));
+                    : DryShoreLocator.findLocalDry(level, p, 10, -3, 8, 0, true,
+                            pos -> blocked.test(pos)
+                                    || DryShoreLocator.shoreSupport(level, pos).feetWetEdge()
+                                    || (!hasCeiling && pos.getY() >= host.surfaceAround() - 6));
             if (!res.found() && nearSurface) {
                 res = DryShoreLocator.findLocalDry(level, p, 10, -3, 8, 0, false, blocked);
             }
@@ -294,8 +296,7 @@ public final class CastController {
             logTransition(state.transition(Phase.MOVE_TO_DRY_SHORE, "searching surface for dry shore"), p);
             return host.searchStep(src, false);
         }
-        if (!nearSurface && me.isInWater()
-                && (!host.solid(p.below()) || !level.getFluidState(p.below()).isEmpty())) {
+        if (!nearSurface && me.isInWater()) {
             host.prospectActive(false);
             activeNavTarget = null;
             logTransition(state.transition(Phase.MOVE_TO_DRY_SHORE, "relocating out of flooded cave"), p);

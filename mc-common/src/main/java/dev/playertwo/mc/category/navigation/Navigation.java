@@ -1503,6 +1503,14 @@ public final class Navigation {
         return true;
     }
 
+    private boolean hasBranchNonLavaFluid(BlockPos f) {
+        for (BlockPos q : new BlockPos[]{f.above(), f, f.below()}) {
+            var fs = level().getFluidState(q);
+            if (!fs.isEmpty() && !fs.is(FluidTags.LAVA)) return true;
+        }
+        return false;
+    }
+
     public boolean branch(BlockPos p) {
         if (host.prospectCursor() == null) { host.prospectCursor(p); host.prospectCyc(0); host.prospectK(0); branchStepPos = null; }
         // p is me.blockPosition() and f is p.relative(d), so me.blockPosition().equals(f) was
@@ -1542,6 +1550,21 @@ public final class Navigation {
                         host.pdir().getClockWise(), host.pdir().getCounterClockWise(), host.pdir().getOpposite()}) {
                     BlockPos c = p.relative(cand);
                     if (!level().getBlockState(c).isAir() || !level().canSeeSky(c)) { next = cand; break; }
+                }
+                host.pdir(next);
+            } else host.prospectK(len);
+            return true;
+        }
+        if (hasBranchNonLavaFluid(f)) {
+            branchStepPos = null;
+            me.getNavigation().stop();
+            host.dbg("tunnel blocked at " + f.toShortString() + " heading " + d + " (segment " + host.prospectCyc() + "): non-lava fluid ahead");
+            host.incProspectBlocked();
+            if (spine) {
+                net.minecraft.core.Direction next = host.pdir().getClockWise();
+                for (net.minecraft.core.Direction cand : new net.minecraft.core.Direction[]{
+                        host.pdir().getClockWise(), host.pdir().getCounterClockWise(), host.pdir().getOpposite()}) {
+                    if (!hasBranchNonLavaFluid(p.relative(cand))) { next = cand; break; }
                 }
                 host.pdir(next);
             } else host.prospectK(len);
