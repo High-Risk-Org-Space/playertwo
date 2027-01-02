@@ -63,7 +63,7 @@ if INSTANCES > 1 and INST_COUNT == 1:
     orchestrate()
 subprocess.run(["rm", "-rf", str(RUN / "world"), str(RUN / "config" / "playertwo")])
 (RUN / "eula.txt").write_text("eula=true\n")
-(RUN / "server.properties").write_text("level-type=minecraft\\:flat\nonline-mode=false\nspawn-protection=0\ndifficulty=easy\ngenerate-structures=false\nserver-port=" + os.environ.get("MC_PORT", "25565") + "\n"
+(RUN / "server.properties").write_text("level-type=minecraft\\:flat\nonline-mode=false\nspawn-protection=0\ndifficulty=easy\ngenerate-structures=false\nmax-tick-time=-1\nserver-port=" + os.environ.get("MC_PORT", "25565") + "\n"
                                       + ("enable-rcon=true\nrcon.port=%d\nrcon.password=playertwo-test\n" % LAYOUT["rcon_port"] if INST_COUNT > 1 else ""))
 
 # Declared locator item for find-compass scenarios: vanilla compass stands in
@@ -98,9 +98,24 @@ threading.Thread(target=pump, daemon=True).start()
 
 SEND_LOCK = threading.RLock()
 SETUP_LOCK = threading.RLock()  # parallel plots: one arena setup (clear, build, spawn, stay, gear, order) at a time
+class ServerExitedError(RuntimeError):
+    """Raised when the Minecraft server exits unexpectedly while sending a console command."""
+
+def server_exit_summary(tail_lines=25):
+    code = proc.poll()
+    tail = "".join(lines[-tail_lines:]).rstrip()
+    return f"exit_code={code}\nserver output tail (last {min(len(lines), tail_lines)} lines):\n{tail}"
+
 def send(cmd, pause=0.5):
     with SEND_LOCK:
-        proc.stdin.write(cmd + "\n"); proc.stdin.flush()
+        code = proc.poll()
+        if code is not None:
+            raise ServerExitedError(f"server exited with code {code} before command {cmd!r}")
+        try:
+            proc.stdin.write(cmd + "\n"); proc.stdin.flush()
+        except (BrokenPipeError, OSError) as e:
+            time.sleep(0.2)
+            raise ServerExitedError(f"server pipe closed ({e}) sending {cmd!r}; exit_code={proc.poll()}") from e
     if pause:
         time.sleep(pause)
 
@@ -190,7 +205,7 @@ def failure_dump(name, limit, secs, pos, order, mark, plot_radius=None):
     meaningful plan/step/problem debug lines. Printed, appended to the summary, saved in ci-out/.
     The full raw log remains in the artifact."""
     import os as _os
-    out = [f"FAILURE DUMP: {name} ({secs}s of {limit}s limit, order={order!r}, arena={pos}, server={'alive' if proc.poll() is None else 'EXITED'})",
+    out = [f"FAILURE DUMP: {name} ({secs}s of {limit}s limit, order={order!r}, arena={pos}, server={'alive' if proc.poll() is None else f'EXITED(code={proc.returncode})'})",
            f"inputs: module={_os.environ.get('MODULE', '?')} set={_os.environ.get('SCENARIO_SET', '?')} seed={_os.environ.get('SEED', 'flat-arena')} "
            f"sha={_os.environ.get('GITHUB_SHA', '?')} run={_os.environ.get('GITHUB_RUN_ID', '?')} difficulty=easy level=flat tick=unlimited"]
     nearest = None  # (dist2, dim, x, y, z)
@@ -198,7 +213,7 @@ def failure_dump(name, limit, secs, pos, order, mark, plot_radius=None):
         for dim in ("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"):
             m0 = len(lines)
             try: send(f"execute in {dim} run companion status", 0.8)
-            except (BrokenPipeError, OSError): break
+            except (ServerExitedError, BrokenPipeError, OSError): break
             seg = [l.rstrip() for l in lines[m0:] if " goal=" in l or "No companions" in l]
             out += [f"status[{dim}]:"] + (seg[-6:] or ["  (no reply)"])
             for l in seg:
@@ -216,9 +231,11 @@ def failure_dump(name, limit, secs, pos, order, mark, plot_radius=None):
                             f"execute in {dim} positioned {x} {y} {z} run companion debug dump")):
             m0 = len(lines)
             try: send(cmd, 1.0)
-            except (BrokenPipeError, OSError): break
+            except (ServerExitedError, BrokenPipeError, OSError): break
             seg = [l.rstrip() for l in lines[m0:] if "The time is" not in l]
             out += [f"{label}:"] + (clean_section(seg) or ["  (no reply)"])
+    else:
+        out.append(server_exit_summary())
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag died", "farming", "farmed",
             "breaking off", "healed", "no reachable", "portal", "dragon", "scaffold", "lost track", "sacrifice", "smeltery fuel", "campfire", "ejected", "snapshot pos", "refuel", "if-wait", "if facing", "build ", "pipe configured", "ore laser", "be fields", "put into", "component")
     recent, recent_total = meaningful_debug(lines[mark:], keys, limit=40)
@@ -3103,7 +3120,11 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
         # Poll every 3 s wall at 20 TPS (~60 ticks); at unlimited TPS 3 s is thousands of ticks,
         # so poll ~4x a second to keep tick caps, fail-fast and pass detection tight.
         time.sleep(0.25 if TARGET_RATE else 3)
-        y, inv = status(pos, dimension, (PLOT_SPACING // 2) if parallel else None, name=who)
+        try:
+            y, inv = status(pos, dimension, (PLOT_SPACING // 2) if parallel else None, name=who)
+        except ServerExitedError as e:
+            print("SCENARIO", name, "SERVER-EXITED", e, flush=True)
+            break
         if g0 is None and TIME_FRESH[0]: g0 = GAMETIME[0]  # first fresh gametime starts the budget
         note_ticks()
         log = scenario_log()
@@ -3168,10 +3189,15 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
         # makes the nearest companion a sibling ~1024 blocks away.
         failure_dump(name, limit, wall, pos, order, mark, plot_radius=PLOT_SPACING // 2)
         dumped = True
-    if parallel:
-        send(clear, 0.5)  # this plot's companion only
-    else:
-        send("gamerule doMobSpawning false", 0)  # spawn scenario turns it on; never leak into next arena
+    if proc.poll() is None:
+        if parallel:
+            try: send(clear, 0.5)  # this plot's companion only
+            except ServerExitedError: pass
+        else:
+            try:
+                send("companion dismiss", 0.5)  # serial companion must not leak into subsequent parallel plots
+                send("gamerule doMobSpawning false", 0)  # spawn scenario turns it on; never leak into next arena
+            except ServerExitedError: pass
     with RESULTS_LOCK:
         results.append((name, ok, wall, limit, f"y={y} inv={inv}"))
         BENCH_RESULTS.append({"name": name, "ok": ok, "wall_s": wall, "game_ticks": ticks_used, "tick_cap": tick_cap,
@@ -3196,8 +3222,9 @@ def run_parallel():
         try:
             run_scenario(i, scenario, ox, par, slot)
         except Exception as e:  # keep the other plots running; report at the end
-            errors.append((scenario[0], repr(e)))
-            print("SCENARIO", scenario[0], "ERROR", repr(e), flush=True)
+            msg = f"{e!r} ({server_exit_summary()})" if isinstance(e, (ServerExitedError, BrokenPipeError, OSError)) else repr(e)
+            errors.append((scenario[0], msg))
+            print("SCENARIO", scenario[0], "ERROR", msg, flush=True)
 
     def launch(i, scenario, slot, par):
         # A plot is reused only after its previous scenario ended; each reuse moves further out so a

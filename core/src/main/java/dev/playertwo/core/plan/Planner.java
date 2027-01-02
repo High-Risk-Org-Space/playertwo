@@ -888,20 +888,16 @@ public final class Planner {
         // (gravel arena run 51247550152). Replacements re-plan on breakage.
         int carriedSticks = ready.have.getOrDefault("minecraft:stick", 0);
         int carriedWood = countCarriedWood(ready.have);
-        final State readyState = ready;
-        int sparesNeeded = Math.max(0, (minTier >= 2 ? 4 : 3)
-                - ok.stream().mapToInt(t -> readyState.have.getOrDefault(t, 0)).sum());
-        if (carriedWood == 0 && carriedSticks < 2 * sparesNeeded) return ready; // spares themselves need sticks
         List<String> cheap = tools.atTier("pickaxe", 1);
         final State stocked = ready;
         int held = cheap.stream().mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
-        // Stocking sized to replacement cost, not fixed counts: cobblestone is mined
-        // continuously while branch-mining and replacements re-plan on breakage, so
-        // the kit only needs to bridge until the next re-plan. Four pickaxes total
-        // across all adequate tiers (cheap digging plus ore tools) and 16 sticks
-        // (eight replacements) cover deep prospecting breakage (runs 50672874222,
-        // 50681274293) without a log/stick chain blocking the goal (51054301613).
         int wantTotal = minTier >= 2 ? 4 : 3;
+        int heldEvery = held + ok.stream().filter(t -> !cheap.contains(t))
+                .mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
+        int oreMissing = minTier >= 2 && !ToolCoveragePolicy.oreSpareSatisfied(tools, p[0], minTier, stocked.have, 2)
+                ? Math.max(0, 2 - ToolCoveragePolicy.countAtOrAboveTier(tools, p[0], minTier, stocked.have)) : 0;
+        int sparesNeeded = Math.max(oreMissing, Math.max(0, wantTotal - heldEvery));
+        if (carriedWood == 0 && carriedSticks < 2 * sparesNeeded) return ready; // spares themselves need sticks
         State withSpares = stocked;
         // Iron-tier prospecting broke the only iron pickaxe at diamond depth and escape
         // dug stone by hand (gear run 50989042810, tools {}): carry a spare ore tool
@@ -912,8 +908,13 @@ public final class Planner {
                 int heldOre = ToolCoveragePolicy.countAtOrAboveTier(tools, kind, minTier, stocked.have);
                 for (String t : tools.atTier(kind, minTier)) {
                     if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;
+                    int stepsBefore = stocked.steps.size();
                     State s2 = obtain(t, stocked.have.getOrDefault(t, 0) + (2 - heldOre), stocked, stack, depth);
-                    if (s2 != null) { withSpares = s2; break; }
+                    if (s2 != null && !requiresUnseenOrExcludedBlockGather(
+                            s2.steps.subList(stepsBefore, s2.steps.size()))) {
+                        withSpares = s2;
+                        break;
+                    }
                 }
             }
             // Adequate pickaxes already carried: two cheap digging pickaxes plus two
@@ -945,6 +946,16 @@ public final class Planner {
             }
         }
         return withSpares;
+    }
+
+    private boolean requiresUnseenOrExcludedBlockGather(List<Step> added) {
+        for (Step st : added) {
+            if (st instanceof Step.Gather g && g.source().kind() == Source.Kind.BLOCK) {
+                String key = g.item() + "|" + g.source().kind() + "|" + g.source().id();
+                if (!availability.seen(g.source()) || excluded.contains(key)) return true;
+            }
+        }
+        return false;
     }
 
     private static int countCarriedWood(Map<String, Integer> have) {

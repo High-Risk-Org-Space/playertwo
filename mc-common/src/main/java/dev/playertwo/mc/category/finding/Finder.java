@@ -87,6 +87,9 @@ public final class Finder {
     private long prospectBranchTicks;
     private int prospectWedgedTotal;
     private int prospectRelocateTotal;
+    private int prospectInPlaceRelocates;
+    private int prospectLastAdvances;
+    private boolean prospectInPlaceExhausted;
     private BlockPos prospectMoveTarget;
     private int prospectMoveTick;
 
@@ -327,10 +330,10 @@ public final class Finder {
         host.pdir(dir);
         host.prospectBlocked(0);
         host.prospectAdvances(0);
+        prospectLastAdvances = 0;
         host.prospectCursor(null);
         host.prospectCyc(0);
         host.prospectK(0);
-        prospectGate.reset(me.tickCount);
         prospectDryTicks = 0;
         prospectDryTarget = null;
         prospectDryScanTick = 0;
@@ -363,12 +366,24 @@ public final class Finder {
         }
         if (target == null) {
             // Stay inside the massif instead of stepping off its edge into open sky.
+            // Do not reset prospectGate on an in-place failure; after 4 consecutive
+            // in-place rotations without advancing, stop prospecting cleanly instead of spinning.
             prospectMoveTarget = null;
+            prospectInPlaceRelocates++;
             reporter.dbg("prospecting " + host.prospectId() + " relocating (" + reason + ") in place at "
-                    + from.toShortString() + " heading " + dir + " (no interior target)");
+                    + from.toShortString() + " heading " + dir + " (no interior target, "
+                    + prospectInPlaceRelocates + "/4)");
             reporter.event("prospect", "prospect", "relocate", null, reason + " (in-place)");
+            if (prospectInPlaceRelocates >= 4) {
+                prospectInPlaceExhausted = true;
+                host.prospectActive(false);
+                reporter.event("prospect", "prospect", "relocate-exhausted", from, reason);
+            }
             return;
         }
+        prospectInPlaceRelocates = 0;
+        prospectInPlaceExhausted = false;
+        prospectGate.reset(me.tickCount);
         prospectMoveTarget = target;
         prospectMoveTick = me.tickCount;
         reporter.dbg("prospecting " + host.prospectId() + " relocating (" + reason + ") at "
@@ -413,6 +428,13 @@ public final class Finder {
             host.prospectActive(false);
             return false;
         }
+        if (prospectInPlaceExhausted) {
+            prospectInPlaceExhausted = false;
+            prospectInPlaceRelocates = 0;
+            host.prospectActive(false);
+            host.prospectId(null);
+            return false;
+        }
         int floor = level().getMinBuildHeight() + 14;
         int surface = sight.surfaceAround();
         int bandTop = surface;
@@ -426,7 +448,8 @@ public final class Finder {
             }
             bandTop = high.getY();
             BlockPos p0 = me.blockPosition();
-            if (level().canSeeSky(p0) && bandTop - 1 - p0.getY() > 3 && high.distSqr(p0) > 4
+            if (level().canSeeSky(p0) && (!prospecting(blockId) || p0.getY() <= surface + 1)
+                    && bandTop - 1 - p0.getY() > 3 && high.distSqr(p0) > 4
                     && !host.skipBlocked(high.above(2))) {
                 host.prospectActive(true);
                 host.lastProspectTick(me.tickCount);
@@ -452,13 +475,28 @@ public final class Finder {
                 host.prospectAdvances(0);
                 host.prospectBlocked(0);
                 host.prospectCursor(null);
+                prospectInPlaceRelocates = 0;
+                prospectLastAdvances = 0;
+                prospectInPlaceExhausted = false;
                 prospectGate.reset(me.tickCount);
                 reporter.dbg("prospecting " + blockId + ": branch level y=" + y + " from y=" + me.getBlockY()
                         + (worldgen.isPresent() ? " (worldgen)" : lvl.isPresent() ? " (adapter)" : " (near surface)"));
             }
             host.prospectId(blockId);
-            if (host.prospectBlocked() >= 8 || host.prospectAdvances() >= 3000)
+            if (host.prospectBlocked() >= 8 || host.prospectAdvances() >= 3000) {
                 relocateProspect(host.prospectBlocked() >= 8 ? "branch blocked" : "branch exhausted");
+                if (prospectInPlaceExhausted) {
+                    prospectInPlaceExhausted = false;
+                    prospectInPlaceRelocates = 0;
+                    host.prospectActive(false);
+                    host.prospectId(null);
+                    return false;
+                }
+            }
+        }
+        if (host.prospectAdvances() != prospectLastAdvances) {
+            prospectLastAdvances = host.prospectAdvances();
+            if (prospectLastAdvances > 0) prospectInPlaceRelocates = 0;
         }
         host.prospectActive(true);
         host.lastProspectTick(me.tickCount);
@@ -475,7 +513,16 @@ public final class Finder {
             host.prospectCyc(0);
             host.prospectK(0);
             host.resetMining("prospect", "prospect restart");
-            if (host.prospectBlocked() >= 8) relocateProspect("wedged");
+            if (host.prospectBlocked() >= 8) {
+                relocateProspect("wedged");
+                if (prospectInPlaceExhausted) {
+                    prospectInPlaceExhausted = false;
+                    prospectInPlaceRelocates = 0;
+                    host.prospectActive(false);
+                    host.prospectId(null);
+                    return false;
+                }
+            }
         }
         BlockPos p = me.blockPosition();
         if (prospectMoveStep()) return true;
@@ -562,8 +609,16 @@ public final class Finder {
         if (p.getY() > host.prospectY() + 1) { prospectStairTicks++; moved = host.stairDown(p); }
         else if (p.getY() < host.prospectY() - 1) { prospectStairTicks++; moved = host.stairUp(p); }
         else { prospectBranchTicks++; moved = host.branch(p); }
-        if (host.prospectBlocked() >= 8 || host.prospectAdvances() >= 3000)
+        if (host.prospectBlocked() >= 8 || host.prospectAdvances() >= 3000) {
             relocateProspect(host.prospectBlocked() >= 8 ? "branch blocked" : "branch exhausted");
+            if (prospectInPlaceExhausted) {
+                prospectInPlaceExhausted = false;
+                prospectInPlaceRelocates = 0;
+                host.prospectActive(false);
+                host.prospectId(null);
+                return false;
+            }
+        }
         return moved;
     }
 

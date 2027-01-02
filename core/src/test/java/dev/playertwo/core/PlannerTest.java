@@ -1369,4 +1369,43 @@ class PlannerTest {
         assertTrue(seenBush.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:dead_bush")),
                 "actually seen dead_bush remains cheap to gather: " + seenBush.steps());
     }
+
+    @Test
+    void heldIronAndCheapPickaxesDoNotProspectIronOreForSpareBeforeDiamond() {
+        k.addRecipe(new Recipe("ipick", "playertwo:crafting_table",
+                List.of(Ingredient.of(3, "minecraft:iron_ingot"), Ingredient.of(2, "minecraft:stick")),
+                "minecraft:iron_pickaxe", 1));
+        k.clearSources("minecraft:raw_iron");
+        k.addSource("minecraft:raw_iron", new Source(Source.Kind.BLOCK, "minecraft:iron_ore", 1, 4, "pickaxe:stone", true));
+        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:diamond_ore", 1, 4, "pickaxe:iron", true));
+
+        // 1 iron pickaxe + 8 stone pickaxes already held: must prospect diamond directly, not unseen iron_ore.
+        Plan heldOneIron = new Planner(k, ad).plan("minecraft:diamond", 1, Map.of(
+                "minecraft:iron_pickaxe", 1, "minecraft:stone_pickaxe", 8,
+                "minecraft:cobblestone", 43, "minecraft:stick", 64,
+                "minecraft:crafting_table", 1, "minecraft:furnace", 1));
+        assertTrue(heldOneIron.feasible(), heldOneIron.steps().toString());
+        assertTrue(heldOneIron.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                && g.item().equals("minecraft:raw_iron")), heldOneIron.steps().toString());
+        assertTrue(heldOneIron.steps().stream().noneMatch(st -> st instanceof Step.Craft c
+                && c.recipe().output().equals("minecraft:iron_pickaxe")), heldOneIron.steps().toString());
+
+        // Carried iron ingots still craft the spare iron pickaxe locally before diamond prospecting.
+        Plan heldIngots = new Planner(k, ad).plan("minecraft:diamond", 1, Map.of(
+                "minecraft:iron_pickaxe", 1, "minecraft:stone_pickaxe", 8,
+                "minecraft:iron_ingot", 3, "minecraft:stick", 2, "minecraft:crafting_table", 1));
+        assertTrue(heldIngots.feasible(), heldIngots.steps().toString());
+        assertTrue(heldIngots.steps().stream().anyMatch(st -> st instanceof Step.Craft c
+                && c.recipe().output().equals("minecraft:iron_pickaxe")), heldIngots.steps().toString());
+
+        // With no iron pickaxe held at all, iron_ore -> iron_ingot -> iron_pickaxe is still required.
+        Plan heldNone = new Planner(k, ad).plan("minecraft:diamond", 1, Map.of(
+                "minecraft:stone_pickaxe", 8, "minecraft:cobblestone", 43,
+                "minecraft:stick", 64, "minecraft:crafting_table", 1, "minecraft:furnace", 1));
+        assertTrue(heldNone.feasible(), heldNone.steps().toString());
+        assertTrue(heldNone.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.item().equals("minecraft:raw_iron")), heldNone.steps().toString());
+        assertTrue(heldNone.steps().stream().anyMatch(st -> st instanceof Step.Craft c
+                && c.recipe().output().equals("minecraft:iron_pickaxe")), heldNone.steps().toString());
+    }
 }
