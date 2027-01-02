@@ -84,4 +84,114 @@ class ExplorationTest {
         assertEquals(goal, GoalCodec.fromJson(GoalCodec.toJson(goal)).orElseThrow());
         assertTrue(goal.finite());
     }
+
+    @Test
+    void strongholdApproachChainsHopsAndRethrowsOnCadence() {
+        Point target = new Point(1500, 0);
+        // First 256-block hop from 0 -> 256 does not re-throw.
+        Exploration.ApproachStep hop1 = Exploration.strongholdApproachStep(new Point(0, 0), target, 0, 256, 768);
+        assertEquals(new Point(256, 0), hop1.legTo());
+        assertEquals(256, hop1.nextWalked(), 1e-9);
+        assertFalse(hop1.throwNext());
+
+        // Second hop -> 512 does not re-throw.
+        Exploration.ApproachStep hop2 = Exploration.strongholdApproachStep(hop1.legTo(), target, hop1.nextWalked(), 256, 768);
+        assertEquals(new Point(512, 0), hop2.legTo());
+        assertEquals(512, hop2.nextWalked(), 1e-9);
+        assertFalse(hop2.throwNext());
+
+        // Third hop reaches 768-block checkpoint and triggers a re-throw.
+        Exploration.ApproachStep hop3 = Exploration.strongholdApproachStep(hop2.legTo(), target, hop2.nextWalked(), 256, 768);
+        assertEquals(new Point(768, 0), hop3.legTo());
+        assertEquals(768, hop3.nextWalked(), 1e-9);
+        assertTrue(hop3.throwNext());
+
+        // Within MAX_LEG (256) of target, goes straight to target and re-throws.
+        Exploration.ApproachStep finalHop = Exploration.strongholdApproachStep(new Point(1300, 0), target, 0, 256, 768);
+        assertEquals(target, finalHop.legTo());
+        assertTrue(finalHop.throwNext());
+    }
+
+    @Test
+    void triangulateFallsBackAcrossCollinearApproachBearingsButRejectsOvershoot() {
+        Point target = new Point(1500, 0);
+        Bearing first = Bearing.toward(new Point(0, 0), target);
+        Point secondAt = Exploration.offsetLeg(new Point(0, 0), first, 160, 96);
+        Bearing second = Bearing.toward(secondAt, target);
+        // Walking straight from secondAt toward target makes third collinear with second,
+        // so triangulate must fall back to first rather than forcing a sidestep.
+        Point thirdAt = Exploration.cappedLeg(secondAt, target, 768, 0);
+        Bearing third = Bearing.toward(thirdAt, target);
+        assertTrue(Exploration.intersect(second, third).isEmpty());
+        Point est = Exploration.triangulate(List.of(first, second, third)).orElseThrow();
+        assertEquals(target.x(), est.x(), 1e-6);
+        assertEquals(target.z(), est.z(), 1e-6);
+
+        // Overshooting the target between consecutive bearings returns empty so the caller sidesteps locally.
+        Bearing overshot = Bearing.toward(new Point(1560, 0), target);
+        assertTrue(Exploration.triangulate(List.of(first, third, overshot)).isEmpty());
+    }
+
+    @Test
+    void strongholdSearchReaches1500And2600BlockTargetsWithinEightThrows() {
+        assertStrongholdSearchConverges(new Point(1200, -900), 0.0, false);   // 1,500 blocks
+        assertStrongholdSearchConverges(new Point(1200, -900), 0.004, false); // 1,500 blocks with slight eye wobble
+        assertStrongholdSearchConverges(new Point(2000, -1661), 0.0, false);  // ~2,600 blocks (outer first ring)
+        assertStrongholdSearchConverges(new Point(2000, -1661), 0.0, true);   // ~2,600 blocks + parallel sidestep
+        assertStrongholdSearchConverges(new Point(2000, -1797), 0.0, false);  // ~2,688 blocks (max outer first ring)
+    }
+
+    private static void assertStrongholdSearchConverges(
+            Point stronghold, double bearingNoiseRad, boolean forceParallelFirstPair) {
+        final int maxThrows = 8;
+        final double maxLeg = 256, rethrowInterval = 768, closeEnough = 40;
+        Point pos = new Point(0, 0);
+        List<Bearing> bearings = new java.util.ArrayList<>();
+        int throwsUsed = 0;
+        boolean confirmed = false;
+
+        while (true) {
+            throwsUsed++;
+            assertTrue(throwsUsed <= maxThrows, "exceeded " + maxThrows + " throws at " + pos);
+            if (pos.dist(stronghold) < 3.5) break;
+            Bearing raw = Bearing.toward(pos, stronghold);
+            double angle = Math.atan2(raw.dz(), raw.dx())
+                    + (bearingNoiseRad == 0.0 ? 0.0 : (throwsUsed % 2 == 0 ? bearingNoiseRad : -bearingNoiseRad));
+            Bearing b = new Bearing(pos, Math.cos(angle), Math.sin(angle));
+            bearings.add(b);
+
+            if (bearings.size() == 1) {
+                pos = forceParallelFirstPair
+                        ? Exploration.cappedLeg(pos, stronghold, 160, 0)
+                        : Exploration.offsetLeg(pos, b, 160, 96);
+                continue;
+            }
+            var est = Exploration.triangulate(bearings);
+            if (est.isEmpty()) {
+                pos = Exploration.offsetLeg(pos, b, 32, 128);
+                continue;
+            }
+            Point target = est.get();
+            if (pos.dist(target) <= closeEnough) {
+                if (confirmed) break;
+                confirmed = true;
+                // Simulate Explorer.walkLeg stopping up to ~5 blocks short of the target before confirming.
+                pos = Exploration.cappedLeg(pos, target, maxLeg, 5);
+                continue;
+            }
+            double walked = 0;
+            while (true) {
+                double rem = pos.dist(target);
+                Exploration.ApproachStep step = Exploration.strongholdApproachStep(
+                        pos, target, walked, maxLeg, rethrowInterval);
+                assertTrue(pos.dist(step.legTo()) <= maxLeg + 1e-9);
+                // Simulate Explorer.walkLeg stopping up to ~5 blocks short when reaching the final leg target.
+                pos = rem <= maxLeg ? Exploration.cappedLeg(pos, target, maxLeg, 5) : step.legTo();
+                walked = step.nextWalked();
+                if (step.throwNext()) break;
+            }
+        }
+        assertTrue(pos.dist(stronghold) <= closeEnough, "ended too far: " + pos.dist(stronghold));
+        assertTrue(throwsUsed <= maxThrows, "throwsUsed=" + throwsUsed);
+    }
 }

@@ -48,9 +48,9 @@ import net.minecraft.world.phys.Vec3;
  */
 final class Explorer {
     private static final int DEFAULT_LEG = 512;
-    private static final int MAX_THROWS = 6;
+    private static final int MAX_THROWS = 8;
     private static final double FIRST_FORWARD = 160, FIRST_SIDE = 96;
-    private static final double MAX_LEG = 256, CLOSE_ENOUGH = 40;
+    private static final double MAX_LEG = 256, RETHROW_INTERVAL = 768, CLOSE_ENOUGH = 40;
     private static final Set<String> FORTRESS_BLOCKS = Set.of(
             "minecraft:nether_bricks", "minecraft:cracked_nether_bricks", "minecraft:chiseled_nether_bricks",
             "minecraft:nether_brick_fence", "minecraft:nether_brick_stairs", "minecraft:nether_brick_slab",
@@ -68,6 +68,8 @@ final class Explorer {
     private final List<Bearing> bearings = new ArrayList<>();
     private int throwsUsed;
     private boolean confirmed;
+    private Point strongholdTarget;
+    private double strongholdWalked;
     private Point origin;
     private List<Point> sweep = List.of();
     private int sweepAt;
@@ -133,6 +135,8 @@ final class Explorer {
         bearings.clear();
         throwsUsed = 0;
         confirmed = false;
+        strongholdTarget = null;
+        strongholdWalked = 0;
         sweepAt = 0;
         origin = here();
         detourTo = null;
@@ -345,13 +349,15 @@ final class Explorer {
 
     /** After a bearing: where to throw from next, or that we are close enough to call it. */
     private Status decide() {
+        strongholdTarget = null;
+        strongholdWalked = 0;
         if (bearings.size() == 1) {
             // Forward, but offset sideways: the baseline that makes triangulation possible.
             beginLeg(Exploration.offsetLeg(here(), bearings.get(0), FIRST_FORWARD, FIRST_SIDE), "throw");
             return Status.RUNNING;
         }
         Bearing last = bearings.get(bearings.size() - 1);
-        var estimate = Exploration.intersect(bearings.get(bearings.size() - 2), last);
+        var estimate = Exploration.triangulate(bearings);
         if (estimate.isEmpty()) {
             // Near-parallel (or overshot): step sideways for a better angle and throw again.
             body.dbg("explore: bearings too parallel, sidestepping for a baseline");
@@ -372,8 +378,17 @@ final class Explorer {
             return Status.RUNNING;
         }
         body.say("The eyes put the stronghold about " + (int) away + " blocks " + last.compass() + ".");
-        beginLeg(Exploration.cappedLeg(here(), at, MAX_LEG, 0), "throw");
+        strongholdTarget = at;
+        strongholdWalked = 0;
+        beginStrongholdApproach();
         return Status.RUNNING;
+    }
+
+    private void beginStrongholdApproach() {
+        var step = Exploration.strongholdApproachStep(
+                here(), strongholdTarget, strongholdWalked, MAX_LEG, RETHROW_INTERVAL);
+        strongholdWalked = step.nextWalked();
+        beginLeg(step.legTo(), step.throwNext() ? "throw" : "stronghold-hop");
     }
 
     // ---- walking a leg -------------------------------------------------------------------------
@@ -437,6 +452,11 @@ final class Explorer {
             case "found" -> Status.SUCCESS;
             case "find" -> { phase = "find"; yield Status.RUNNING; }
             case "throw" -> { phase = "throw"; yield Status.RUNNING; }
+            case "stronghold-hop" -> {
+                if (strongholdTarget == null) { phase = "throw"; yield Status.RUNNING; }
+                beginStrongholdApproach();
+                yield Status.RUNNING;
+            }
             case "sweep" -> nextSweepLeg();
             case "portal" -> { phase = "portal"; yield Status.RUNNING; }
             default -> Status.SUCCESS;
@@ -447,7 +467,9 @@ final class Explorer {
         me.getNavigation().stop();
         if (afterLeg.equals("sweep")) return nextSweepLeg(); // one unwalkable leg does not end the sweep
         if (afterLeg.equals("portal")) { phase = "portal"; return Status.RUNNING; } // try the portal from here anyway
-        if (afterLeg.equals("throw") && body.count("minecraft:ender_eye") > 0) {
+        if ((afterLeg.equals("throw") || afterLeg.equals("stronghold-hop")) && body.count("minecraft:ender_eye") > 0) {
+            strongholdTarget = null;
+            strongholdWalked = 0;
             phase = "throw"; // throw from wherever we got to; a bearing from here still counts
             return Status.RUNNING;
         }
