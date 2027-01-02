@@ -6,6 +6,7 @@ import dev.playertwo.core.plan.*;
 import dev.playertwo.core.event.EventQueue;
 import dev.playertwo.core.event.FactEvent;
 import dev.playertwo.core.event.StateDecider;
+import dev.playertwo.core.report.DecisionLogCoalescer;
 import dev.playertwo.core.report.EventRing;
 import dev.playertwo.core.survival.Instinct;
 import dev.playertwo.core.work.Order;
@@ -89,6 +90,7 @@ public final class Companion {
     private final EventQueue events = new EventQueue(eventBus);
     private final Instinct.Subscriber instinct = new Instinct.Subscriber();
     private List<StateDecider.Decision> lastDecisions = List.of();
+    private final DecisionLogCoalescer decisionLog = new DecisionLogCoalescer();
     private boolean wasNight, wasFull;
     private final Set<String> wasWornOut = new HashSet<>();
     private String lastStepFailureFingerprint = "";
@@ -461,19 +463,22 @@ public final class Companion {
                         && !body.stateFingerprint().equals(lastStepFailureFingerprint), false,
                 idleGateOpen(), !followPaused);
         List<StateDecider.Decision> decisions = new ArrayList<>();
+        List<String[]> decisionLines = new ArrayList<>();
         boolean sleepQueued = false;
         for (FactEvent fact : drained) {
             StateDecider.Decision d = StateDecider.decide(fact, ctx);
             decisions.add(d);
             events.decided(fact, d);
             if (d.handling() != StateDecider.Handling.IGNORE || fact.kind() == FactEvent.Kind.NIGHTFALL)
-                body.decision("event:" + fact.kind(), fact.subject(),
+                decisionLines.add(new String[]{"event:" + fact.kind(), fact.subject(),
                         d.handling() + " " + d.intent() + " -- " + d.reason()
-                                + (fact.repeats() > 1 ? " (x" + fact.repeats() + ")" : ""));
+                                + (fact.repeats() > 1 ? " (x" + fact.repeats() + ")" : "")});
             if (d.intent() == StateDecider.Intent.SLEEP) sleepQueued = true;
             if (d.intent() == StateDecider.Intent.PAUSE_FOLLOW) followPaused = true;
             if (d.intent() == StateDecider.Intent.RESUME_FOLLOW) followPaused = false;
         }
+        // Level facts re-decide every tick; log first + xN summary, not every tick.
+        decisionLog.tick(ticks, decisionLines, line -> body.decision(line[0], line[1], line[2]));
         lastDecisions = List.copyOf(decisions);
         return sleepQueued;
     }

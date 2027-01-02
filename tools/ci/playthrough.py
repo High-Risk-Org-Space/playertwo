@@ -35,6 +35,7 @@ import json, os, re, shutil, subprocess, sys, threading, time, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from dump_format import clean_section, collapse, meaningful_debug
 from stall import StallDetector, GoalFailureDetector
+from checkpoint_prune import prune as prune_checkpoint
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
 ROOT = pathlib.Path.cwd(); OUT = ROOT / "ci-out"; OUT.mkdir(exist_ok=True)
@@ -446,6 +447,10 @@ try:
         out = pathlib.Path(CHECKPOINT_OUT)
         if out.exists(): shutil.rmtree(out)
         shutil.copytree(RUN / "world", out / "world")
+        # Resume needs current dimension near the companion, not the whole
+        # explored world (diamond checkpoint was 15.2 MB incl. DIM1).
+        kept_b, removed_b = prune_checkpoint(out / "world", dim, pos)
+        print(f"CHECKPOINT prune kept={kept_b} removed={removed_b}", flush=True)
         if (RUN / "config" / "playertwo").exists():
             shutil.copytree(RUN / "config" / "playertwo", out / "config" / "playertwo")
         done = (checkpoint.get("milestones", []) if checkpoint else []) + [r[0] for r in results]
