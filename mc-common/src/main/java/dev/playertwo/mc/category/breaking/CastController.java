@@ -263,7 +263,9 @@ public final class CastController {
                 res = DryShoreLocator.findLocalDry(level, p, 10, -3, 8, 0, false, blocked);
             }
             if (res.found()) {
-                logTransition(state.setDryTarget(cell(res.pos()), "relocating to " + res.reason()), res.pos());
+                logTransition(state.setDryTarget(cell(res.pos()),
+                        "relocating from " + p.toShortString() + " to " + res.pos().toShortString() + " (" + res.reason() + ")"),
+                        res.pos());
                 dryTarget = res.pos();
             } else if (nearSurface) {
                 BlockPos stand = host.placeableStandCell();
@@ -320,13 +322,19 @@ public final class CastController {
             logTransition(state.transition(Phase.DESCEND_TO_LAVA, "descending to lava level y=" + lavaY), p);
             if (probeTunnelLava(p.relative(host.pdir()), true)) return Status.RUNNING;
             host.stairDown(p);
-            if (host.prospectBlocked() >= 8) host.relocateProspect("descent blocked");
+            if (host.prospectBlocked() >= 8) {
+                host.relocateProspect("descent blocked");
+                if (!host.prospectActive()) return failRelocateExhausted(src);
+            }
             return Status.RUNNING;
         }
         if (p.getY() < lavaY - 1) {
             logTransition(state.transition(Phase.DESCEND_TO_LAVA, "ascending to lava level y=" + lavaY), p);
             host.stairUp(p);
-            if (host.prospectBlocked() >= 8) host.relocateProspect("ascent blocked");
+            if (host.prospectBlocked() >= 8) {
+                host.relocateProspect("ascent blocked");
+                if (!host.prospectActive()) return failRelocateExhausted(src);
+            }
             return Status.RUNNING;
         }
 
@@ -338,8 +346,16 @@ public final class CastController {
         host.branch(p);
         if (host.prospectBlocked() >= 8 || host.prospectAdvances() >= 3000) {
             host.relocateProspect(host.prospectBlocked() >= 8 ? "branch blocked" : "branch exhausted");
+            if (!host.prospectActive()) return failRelocateExhausted(src);
         }
         return Status.RUNNING;
+    }
+
+    private Status failRelocateExhausted(Source src) {
+        reset("relocate exhausted");
+        host.endJob();
+        host.fail("I couldn't find a dry path to cast " + src.id());
+        return Status.FAILED;
     }
 
     private Direction currentBranchDir() {
