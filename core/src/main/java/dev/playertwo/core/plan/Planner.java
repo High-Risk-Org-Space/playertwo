@@ -948,6 +948,19 @@ public final class Planner {
         return withSpares;
     }
 
+    /** True when any gather step relies on a source outside the current dimension's habitat that is not currently seen. */
+    public boolean hasUnseenOffHabitatStep(Plan plan) {
+        if (plan == null) return false;
+        for (Step st : plan.steps()) {
+            if (st instanceof Step.Gather g
+                    && !availability.inHabitat(g.source())
+                    && !availability.seen(g.source())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean requiresUnseenOrExcludedBlockGather(List<Step> added) {
         for (Step st : added) {
             if (st instanceof Step.Gather g && g.source().kind() == Source.Kind.BLOCK) {

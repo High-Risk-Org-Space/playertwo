@@ -252,9 +252,24 @@ public final class Navigation {
         if (dy < 0) { host.digCells(java.util.List.of(a, a.above()), a.below()); return; }
         NavigationHost.Dig r = host.digCells(java.util.List.of(a, a.above()), a);
         if (r == NavigationHost.Dig.BLOCKED) {
-            // Bridge/place step or step sideways around obstacle.
-            if (!solid(a) && host.scaffoldItem() != null && host.mayChange(a)) host.placeScaffold(a, host.scaffoldItem());
-            else me.getMoveControl().setWantedPosition(a.getX() + 0.5, a.getY(), a.getZ() + 0.5, 1.2);
+            // Bridge/place step or step sideways around obstacle; never step off into void or lava/burn hazard.
+            if (!solid(a) && host.scaffoldItem() != null && host.mayChange(a)) {
+                host.placeScaffold(a, host.scaffoldItem());
+            } else {
+                BlockPos land = null;
+                for (int drop = 0; drop <= 3; drop++) {
+                    BlockPos cand = a.below(drop);
+                    if (solid(cand.below())) { land = cand; break; }
+                }
+                if (land != null
+                        && !level().getFluidState(a).is(net.minecraft.tags.FluidTags.LAVA)
+                        && !level().getFluidState(land).is(net.minecraft.tags.FluidTags.LAVA)
+                        && !isBurnHazard(land)) {
+                    me.getMoveControl().setWantedPosition(a.getX() + 0.5, a.getY(), a.getZ() + 0.5, 1.2);
+                } else {
+                    me.getNavigation().stop();
+                }
+            }
         }
         host.event("nav", "travelNav", dir.getName(), to, "dig/stair/bridge toward exact target from " + p.toShortString());
     }

@@ -73,9 +73,56 @@ public final class Exploration {
         return from.plus((target.x - from.x) / d * go, (target.z - from.z) / d * go);
     }
 
+    /**
+     * Best intersection for the latest bearing against prior bearings, searching newest-first.
+     *
+     * <p>When walking straight toward an earlier estimate, consecutive bearings are collinear and cannot
+     * triangulate against each other, while an earlier offset bearing still provides the baseline. If the
+     * latest bearing overshot the immediately preceding one, return empty so the caller sidesteps locally
+     * instead of intersecting against a distant older bearing.
+     */
+    public static Optional<Point> triangulate(List<Bearing> bearings) {
+        if (bearings.size() < 2) return Optional.empty();
+        Bearing last = bearings.get(bearings.size() - 1);
+        if (overshot(bearings.get(bearings.size() - 2), last)) return Optional.empty();
+        for (int i = bearings.size() - 2; i >= 0; i--) {
+            Optional<Point> hit = intersect(bearings.get(i), last);
+            if (hit.isPresent()) return hit;
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * One stronghold-approach hop toward a triangulated estimate.
+     *
+     * <p>Advances at most {@code maxLeg} blocks so per-leg watchdog and sidestep budgets stay bounded, and
+     * sets {@code throwNext} only when the companion is already within {@code maxLeg} of {@code target} or
+     * accumulated travel since the last throw reaches {@code rethrowInterval}.
+     */
+    public record ApproachStep(Point legTo, double nextWalked, boolean throwNext) {}
+
+    public static ApproachStep strongholdApproachStep(
+            Point from, Point target, double walkedSinceThrow, double maxLeg, double rethrowInterval) {
+        double remaining = from.dist(target);
+        Point legTo = cappedLeg(from, target, maxLeg, 0);
+        double nextWalked = walkedSinceThrow + from.dist(legTo);
+        boolean throwNext = remaining <= maxLeg || nextWalked >= rethrowInterval;
+        return new ApproachStep(legTo, nextWalked, throwNext);
+    }
+
     /** True when a new bearing points back the way the previous one pointed: the target was overshot. */
     public static boolean overshot(Bearing before, Bearing after) {
         return before.dx * after.dx + before.dz * after.dz < -0.5;
+    }
+
+    /** Dominant cardinal dig direction (0 east, 1 south, 2 west, 3 north) toward {@code target}, else {@code fallbackDir}. */
+    public static int chooseDigDir(double curX, double curZ, Point target, int fallbackDir) {
+        if (target == null) return fallbackDir;
+        double dx = target.x() - curX;
+        double dz = target.z() - curZ;
+        if (Math.hypot(dx, dz) <= 8.0) return fallbackDir;
+        if (Math.abs(dx) >= Math.abs(dz)) return dx >= 0 ? 0 : 2;
+        return dz >= 0 ? 1 : 3;
     }
 
     /** Unit heading for a cardinal word, or null for anything else. */

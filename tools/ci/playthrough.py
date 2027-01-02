@@ -106,14 +106,40 @@ def wait_for(pattern, secs):
     return False
 
 DIMS = ("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end")
+_status_seq = 0
+
+def _wait_bracket(mark, start_marker, end_marker, timeout=15.0):
+    end = time.time() + timeout
+    while time.time() < end and proc.poll() is None:
+        seg = lines[mark:]
+        end_idx = next((i for i, l in enumerate(seg) if end_marker in l), None)
+        if end_idx is not None:
+            start_idx = next((i for i, l in enumerate(seg[:end_idx]) if start_marker in l), None)
+            if start_idx is None:
+                return None
+            return seg[start_idx + 1:end_idx]
+        time.sleep(0.05)
+    return None
 
 def status():
     """(gametime, dimension, goal, inventory, position) for the companion, whichever dimension it is in."""
-    send("time query gametime", 0)
+    global _status_seq
     gametime, found = None, None
-    for dim in DIMS:
-        mark = len(lines); send(f"execute in {dim} run companion status", 0.4)
-        for l in lines[mark:]:
+    for i, dim in enumerate(DIMS):
+        _status_seq += 1
+        tok = _status_seq
+        start_marker = f"STATUS_START {tok} {dim}"
+        end_marker = f"STATUS_END {tok} {dim}"
+        mark = len(lines)
+        send(f"say {start_marker}", 0)
+        if i == 0:
+            send("time query gametime", 0)
+        send(f"execute in {dim} run companion status", 0)
+        send(f"say {end_marker}", 0)
+        bracket = _wait_bracket(mark, start_marker, end_marker, 15.0)
+        if bracket is None:
+            continue
+        for l in bracket:
             m = re.search(r"The time is (\d+)", l)
             if m: gametime = int(m[1])
             m = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=(.*?) inv=\{([^}]*)\}(?: xp=(\d+))?", l)
@@ -122,6 +148,24 @@ def status():
                 found = (dim, m[4], inv, (int(m[1]), int(m[2]), int(m[3])))
     if found is None: return gametime, None, "", {}, None
     return gametime, *found
+
+def send_order(dim, pos, order):
+    """Send companion tell bracketed by ORDER_START/ORDER_END; return (order_mark, missing)."""
+    global _status_seq
+    _status_seq += 1
+    tok = _status_seq
+    start_marker = f"ORDER_START {tok}"
+    end_marker = f"ORDER_END {tok}"
+    order_mark = len(lines)
+    # Addressed by dimension/position: plain "companion tell" only reaches a companion
+    # in the console's dimension, and most of this chain happens in the nether/end.
+    at = f"execute in {dim} positioned {pos[0]} {pos[1]} {pos[2]} run " if dim and pos else ""
+    send(f"say {start_marker}", 0)
+    send(at + "companion tell " + order, 0)
+    send(f"say {end_marker}", 0)
+    bracket = _wait_bracket(order_mark, start_marker, end_marker, 15.0)
+    missing = bracket is not None and any("You don't have a companion here" in l for l in bracket)
+    return order_mark, missing
 
 def failure_dump(name, cap, secs, order, mark, dim, pos):
     """Evidence for a stalled milestone, captured while the companion is still where it stalled:
@@ -384,16 +428,22 @@ try:
         cap = int(float(CAP_OVERRIDE) * 24000) if CAP_OVERRIDE else cap_days * 24000
         if g1 is None: g1, dim, goal, inv, pos = status()
         g0 = g1
-        mark = len(lines)
-        # Addressed by dimension/position: plain "companion tell" only reaches a companion
-        # in the console's dimension, and most of this chain happens in the nether/end.
-        at = f"execute in {dim} positioned {pos[0]} {pos[1]} {pos[2]} run " if dim and pos else ""
-        send(at + "companion tell " + order, 1)
+        order_mark, missing = send_order(dim, pos, order)
+        failed = ""
+        if missing:
+            g1, dim, goal, inv, pos = status()
+            if dim is None:
+                failed = "order delivery failed: companion not found in any dimension after status refresh"
+            else:
+                order_mark, missing = send_order(dim, pos, order)
+                if missing:
+                    failed = f"order delivery failed: companion not found in {dim} after status refresh"
+        mark = order_mark
         if name == MILESTONES[0][0]:
             set_tick_rate(10000, 0)  # effectively unlimited from here: as fast as the CPU allows
-        t0, ok, failed, g1 = time.time(), False, "", g0
+        t0, ok, g1 = time.time(), False, g0
         missing_since = None; last_known = (dim, goal, inv, pos)
-        stall = StallDetector(stall_ticks=6000); log_seen = len(lines); goal_failure = GoalFailureDetector()  # segments: longer legit waits, loop/plan fail-fast still applies
+        stall = StallDetector(stall_ticks=6000); log_seen = order_mark; goal_failure = GoalFailureDetector()  # segments: longer legit waits, loop/plan fail-fast still applies
         while time.time() - run_start < TOTAL and proc.poll() is None and not ok and not failed:
             time.sleep(2)
             g1, dim, goal, inv, pos = status()

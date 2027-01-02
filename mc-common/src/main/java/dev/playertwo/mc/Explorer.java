@@ -6,6 +6,7 @@ import dev.playertwo.core.category.finding.Exploration;
 import dev.playertwo.core.category.finding.Exploration.Bearing;
 import dev.playertwo.core.category.finding.Exploration.Point;
 import dev.playertwo.core.category.finding.Locator;
+import dev.playertwo.core.category.finding.StrongholdFrontier;
 import dev.playertwo.core.nav.ProgressGate;
 import dev.playertwo.mc.category.finding.DryShoreLocator;
 import java.util.ArrayList;
@@ -48,15 +49,20 @@ import net.minecraft.world.phys.Vec3;
  */
 final class Explorer {
     private static final int DEFAULT_LEG = 512;
-    private static final int MAX_THROWS = 6;
+    private static final int MAX_THROWS = 8;
     private static final double FIRST_FORWARD = 160, FIRST_SIDE = 96;
-    private static final double MAX_LEG = 256, CLOSE_ENOUGH = 40;
+    private static final double MAX_LEG = 256, RETHROW_INTERVAL = 768, CLOSE_ENOUGH = 40;
     private static final Set<String> FORTRESS_BLOCKS = Set.of(
             "minecraft:nether_bricks", "minecraft:cracked_nether_bricks", "minecraft:chiseled_nether_bricks",
             "minecraft:nether_brick_fence", "minecraft:nether_brick_stairs", "minecraft:nether_brick_slab",
             "minecraft:nether_brick_wall", "minecraft:nether_wart");
     private static final Set<String> STRONGHOLD_BLOCKS = Set.of(
             "minecraft:mossy_stone_bricks", "minecraft:cracked_stone_bricks", "minecraft:end_portal_frame");
+    private static final Set<String> STRONGHOLD_MASONRY = Set.of(
+            "minecraft:stone_bricks", "minecraft:mossy_stone_bricks", "minecraft:cracked_stone_bricks",
+            "minecraft:infested_stone_bricks", "minecraft:infested_mossy_stone_bricks", "minecraft:infested_cracked_stone_bricks",
+            "minecraft:stone_brick_stairs", "minecraft:smooth_stone_slab",
+            "minecraft:iron_bars", "minecraft:iron_door", "minecraft:oak_door", "minecraft:bookshelf");
 
     private final CompanionEntity me;
     private final EntityBody body;
@@ -68,6 +74,8 @@ final class Explorer {
     private final List<Bearing> bearings = new ArrayList<>();
     private int throwsUsed;
     private boolean confirmed;
+    private Point strongholdTarget;
+    private double strongholdWalked;
     private Point origin;
     private List<Point> sweep = List.of();
     private int sweepAt;
@@ -84,12 +92,17 @@ final class Explorer {
 
     // portal travel / end entry
     private boolean portalLegTried;
-    private int endStartedAt, digTurns, oceanProbes, seafloorUntil;
-    private boolean searchingDryLand, oceanFloorEntryTried;
+    private int endStartedAt, digTurns, digAirTicks, oceanProbes, seafloorUntil, seafloorDrainUntil;
+    private boolean searchingDryLand, oceanFloorEntryTried, seafloorCapped;
     private BlockPos seafloorTarget;
     private Point endOrigin;
     private final List<Point> triedShafts = new ArrayList<>();
     private final ProgressGate endGate = new ProgressGate("distance to end portal frame");
+    private final StrongholdFrontier frontier = new StrongholdFrontier();
+    private final ProgressGate frontierGate = new ProgressGate("distance to stronghold frontier");
+    private StrongholdFrontier.Target frontierTarget;
+    private boolean strongholdEntered;
+    private int lastFrontierScanTick = -10000;
     private int digDir; // 0 east, 1 south, 2 west, 3 north
     private int digY;
     private java.util.List<BlockPos> cachedEmptyFrames = java.util.List.of();
@@ -133,6 +146,8 @@ final class Explorer {
         bearings.clear();
         throwsUsed = 0;
         confirmed = false;
+        strongholdTarget = null;
+        strongholdWalked = 0;
         sweepAt = 0;
         origin = here();
         detourTo = null;
@@ -142,14 +157,32 @@ final class Explorer {
         portalLegTried = false;
         endStartedAt = me.tickCount;
         endGate.reset(me.tickCount);
+        frontier.reset();
+        frontierGate.reset(me.tickCount);
+        frontierTarget = null;
+        strongholdEntered = false;
+        lastFrontierScanTick = -10000;
         digDir = 0;
         digTurns = 0;
+        digAirTicks = 0;
         oceanProbes = 0;
         searchingDryLand = false;
         oceanFloorEntryTried = false;
-        seafloorTarget = null;
+        clearSeafloorEntry();
         seafloorUntil = 0;
         endOrigin = goal.kind().equals("end") ? here() : null;
+        boolean restoredStronghold = false;
+        if (goal.kind().equals("end")) {
+            var spot = WorldData.get(body.level().getServer()).orders(me.dataOwner()).place("stronghold");
+            if (spot.isPresent() && spot.get().dim().equals("minecraft:overworld")) {
+                Point saved = new Point(spot.get().x() + 0.5, spot.get().z() + 0.5);
+                if (here().dist(saved) <= 256) {
+                    endOrigin = saved;
+                    restoredStronghold = true;
+                }
+            }
+        }
+        digDir = Exploration.chooseDigDir(me.getX(), me.getZ(), endOrigin, 0);
         triedShafts.clear();
         cachedEmptyFrames = java.util.List.of();
         cachedPortal = null;
@@ -165,7 +198,13 @@ final class Explorer {
         } else if (goal.kind().equals("nether") || goal.kind().equals("overworld")) {
             phase = "portal";
         } else if (goal.kind().equals("end")) {
-            phase = "end";
+            if (restoredStronghold && here().dist(endOrigin) > 12) {
+                body.dbg("end: closing " + (int) here().dist(endOrigin) + " blocks to remembered stronghold at "
+                        + (int) endOrigin.x() + ", " + (int) endOrigin.z());
+                beginLeg(endOrigin, "end");
+            } else {
+                phase = "end";
+            }
         } else if (goal.kind().startsWith("biome:") || goal.kind().startsWith("structure:")
                 || goal.kind().startsWith("other:")) {
             findTarget = Locator.target(goal.kind());
@@ -198,6 +237,7 @@ final class Explorer {
             } else if (task.kind().equals("stronghold") && throwsUsed > 0) {
                 BlockPos found = scan(STRONGHOLD_BLOCKS, 20, 4);
                 if (found != null) {
+                    rememberStronghold(found);
                     body.say("Stronghold blocks here, around " + found.getX() + ", " + found.getZ() + " - this is it.");
                     me.getNavigation().stop();
                     return Status.SUCCESS;
@@ -317,6 +357,7 @@ final class Explorer {
                 + String.format(java.util.Locale.ROOT, "%.1f", eyeLast.y - throwAt.y) + " up");
         if (flat < 3.5) {
             // Straight up and down (or down): the stronghold is underfoot, as it is for a player.
+            rememberStronghold(me.blockPosition());
             body.say("The eye went " + (eyeLast.y < throwAt.y - 1 ? "down" : "straight up and down") + " here, around "
                     + me.getBlockX() + ", " + me.getBlockZ() + " - the stronghold should be below.");
             return Status.SUCCESS;
@@ -345,13 +386,15 @@ final class Explorer {
 
     /** After a bearing: where to throw from next, or that we are close enough to call it. */
     private Status decide() {
+        strongholdTarget = null;
+        strongholdWalked = 0;
         if (bearings.size() == 1) {
             // Forward, but offset sideways: the baseline that makes triangulation possible.
             beginLeg(Exploration.offsetLeg(here(), bearings.get(0), FIRST_FORWARD, FIRST_SIDE), "throw");
             return Status.RUNNING;
         }
         Bearing last = bearings.get(bearings.size() - 1);
-        var estimate = Exploration.intersect(bearings.get(bearings.size() - 2), last);
+        var estimate = Exploration.triangulate(bearings);
         if (estimate.isEmpty()) {
             // Near-parallel (or overshot): step sideways for a better angle and throw again.
             body.dbg("explore: bearings too parallel, sidestepping for a baseline");
@@ -364,6 +407,7 @@ final class Explorer {
                 + " (" + (int) away + " blocks away)");
         if (away <= CLOSE_ENOUGH) {
             if (confirmed) {
+                rememberStronghold(BlockPos.containing(at.x(), me.getY(), at.z()));
                 body.say("Two eyes agree the stronghold is around " + (int) at.x() + ", " + (int) at.z() + " - dig down there.");
                 return Status.SUCCESS;
             }
@@ -372,8 +416,17 @@ final class Explorer {
             return Status.RUNNING;
         }
         body.say("The eyes put the stronghold about " + (int) away + " blocks " + last.compass() + ".");
-        beginLeg(Exploration.cappedLeg(here(), at, MAX_LEG, 0), "throw");
+        strongholdTarget = at;
+        strongholdWalked = 0;
+        beginStrongholdApproach();
         return Status.RUNNING;
+    }
+
+    private void beginStrongholdApproach() {
+        var step = Exploration.strongholdApproachStep(
+                here(), strongholdTarget, strongholdWalked, MAX_LEG, RETHROW_INTERVAL);
+        strongholdWalked = step.nextWalked();
+        beginLeg(step.legTo(), step.throwNext() ? "throw" : "stronghold-hop");
     }
 
     // ---- walking a leg -------------------------------------------------------------------------
@@ -437,8 +490,20 @@ final class Explorer {
             case "found" -> Status.SUCCESS;
             case "find" -> { phase = "find"; yield Status.RUNNING; }
             case "throw" -> { phase = "throw"; yield Status.RUNNING; }
+            case "stronghold-hop" -> {
+                if (strongholdTarget == null) { phase = "throw"; yield Status.RUNNING; }
+                beginStrongholdApproach();
+                yield Status.RUNNING;
+            }
             case "sweep" -> nextSweepLeg();
             case "portal" -> { phase = "portal"; yield Status.RUNNING; }
+            case "end" -> {
+                digY = me.getBlockY();
+                digTurns = 0;
+                digDir = Exploration.chooseDigDir(me.getX(), me.getZ(), endOrigin, 0);
+                phase = "end";
+                yield Status.RUNNING;
+            }
             default -> Status.SUCCESS;
         };
     }
@@ -447,7 +512,18 @@ final class Explorer {
         me.getNavigation().stop();
         if (afterLeg.equals("sweep")) return nextSweepLeg(); // one unwalkable leg does not end the sweep
         if (afterLeg.equals("portal")) { phase = "portal"; return Status.RUNNING; } // try the portal from here anyway
-        if (afterLeg.equals("throw") && body.count("minecraft:ender_eye") > 0) {
+        if (afterLeg.equals("end")) {
+            phase = "end";
+            if (seafloorTarget != null) {
+                body.fail("couldn't reach seafloor entry at " + seafloorTarget.toShortString());
+                clearSeafloorEntry();
+                return Status.FAILED;
+            }
+            return Status.RUNNING;
+        }
+        if ((afterLeg.equals("throw") || afterLeg.equals("stronghold-hop")) && body.count("minecraft:ender_eye") > 0) {
+            strongholdTarget = null;
+            strongholdWalked = 0;
             phase = "throw"; // throw from wherever we got to; a bearing from here still counts
             return Status.RUNNING;
         }
@@ -490,6 +566,14 @@ final class Explorer {
         return st;
     }
 
+    /** Remember where the stronghold was located, so "enter the end" closes any surface drift first. */
+    private void rememberStronghold(BlockPos pos) {
+        WorldData data = WorldData.get(body.level().getServer());
+        data.orders(me.dataOwner()).place("stronghold", WorldData.spot(body.level(), pos));
+        data.changed();
+        body.dbg("explore: remembered stronghold around " + pos.getX() + ", " + pos.getZ());
+    }
+
     /** Remember roughly where the overworld end of the nether portal is, for the walk back. */
     private void rememberPortal(String targetDim) {
         if (targetDim.equals("minecraft:the_end")) return;
@@ -523,6 +607,7 @@ final class Explorer {
             body.fail("I couldn't reach the end portal room from here");
             return Status.FAILED;
         }
+        if (phase.equals("leg")) return walkLeg();
         // Frames and portal blocks in already-loaded chunks, sampled like the fortress scan.
         java.util.List<BlockPos> emptyFrames = new ArrayList<>();
         BlockPos portal = null, nearestFrame = null;
@@ -534,16 +619,18 @@ final class Explorer {
         } else {
             BlockPos c = me.blockPosition();
             BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-            for (int x = -40; x <= 40; x += 2) for (int z = -40; z <= 40; z += 2) {
+            for (int x = -36; x <= 36; x += 2) for (int z = -36; z <= 36; z += 2) {
                 if (!body.level().hasChunk((c.getX() + x) >> 4, (c.getZ() + z) >> 4)) continue;
-                for (int y = -28; y <= 28; y += 2) {
+                for (int y = -24; y <= 24; y++) {
                     m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
                     var state = body.level().getBlockState(m);
+                    boolean isPortal = state.is(net.minecraft.world.level.block.Blocks.END_PORTAL);
+                    boolean isEmptyFrame = state.is(net.minecraft.world.level.block.Blocks.END_PORTAL_FRAME)
+                            && !state.getValue(net.minecraft.world.level.block.EndPortalFrameBlock.HAS_EYE);
+                    if (!isPortal && !isEmptyFrame) continue;
                     if (!body.visible(m)) continue; // one sensing rule: frames found when the room is exposed, not x-rayed
-                    if (state.is(net.minecraft.world.level.block.Blocks.END_PORTAL)) portal = m.immutable();
-                    else if (state.is(net.minecraft.world.level.block.Blocks.END_PORTAL_FRAME)
-                            && !state.getValue(net.minecraft.world.level.block.EndPortalFrameBlock.HAS_EYE))
-                        emptyFrames.add(m.immutable());
+                    if (isPortal) portal = m.immutable();
+                    else emptyFrames.add(m.immutable());
                 }
             }
             // A sampled frame's neighbours may be empty too; collect the whole ring around the first hit.
@@ -566,7 +653,7 @@ final class Explorer {
             cachedPortal = portal;
         }
         if (portal != null) {
-            if (me.blockPosition().distSqr(portal) > 30 * 30) { body.travelNav(portal); return Status.RUNNING; }
+            if (me.blockPosition().distSqr(portal) > 30 * 30) { body.travelNav(portal, true); return Status.RUNNING; }
             return body.navigate("minecraft:the_end", null);
         }
         if (nearestFrame != null) {
@@ -593,12 +680,27 @@ final class Explorer {
                 body.dbg("end: " + endTrip.message() + "; digging staircase toward frame");
                 return digStair();
             }
-            body.travelNav(nearestFrame);
+            body.travelNav(nearestFrame, true);
             return Status.RUNNING;
         }
-        // No frames in loaded chunks: dig down from here, scanning as we go.
+        // Fair-play stronghold interior exploration once below surface and masonry is visible.
+        if (!strongholdEntered && me.getBlockY() < 45 && scan(STRONGHOLD_BLOCKS, 16, 4) != null) {
+            strongholdEntered = true;
+            lastFrontierScanTick = -10000;
+            body.dbg("end: entered stronghold near " + me.blockPosition().toShortString() + ", switching to corridor frontier");
+        }
+        if (strongholdEntered) {
+            Status explore = stepStrongholdFrontier();
+            if (explore != null) return explore;
+        }
+        // No frames or pending stronghold frontier in loaded chunks: dig down from here, scanning as we go.
         if (me.getBlockY() <= -45) {
-            body.fail("I dug down to " + me.getBlockY() + " and found no end portal room - the stronghold estimate must be off");
+            if (strongholdEntered) {
+                body.fail("I explored the stronghold down to " + me.getBlockY() + " (visited=" + frontier.visitedCount()
+                        + ", failed=" + frontier.failedCount() + ") and found no end portal room");
+            } else {
+                body.fail("I dug down to " + me.getBlockY() + " and found no end portal room - the stronghold estimate must be off");
+            }
             return Status.FAILED;
         }
         Status waterEntry = handleSurfaceWater();
@@ -606,12 +708,155 @@ final class Explorer {
         return digStair();
     }
 
+    private static boolean isStrongholdMasonry(BlockState st) {
+        return STRONGHOLD_MASONRY.contains(BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString());
+    }
+
+    private static boolean isStrongholdDoorway(BlockState st) {
+        if (st.is(Blocks.IRON_BARS)) return true;
+        if (st.is(Blocks.OAK_DOOR) || st.is(Blocks.IRON_DOOR)) {
+            return st.getValue(net.minecraft.world.level.block.DoorBlock.HALF)
+                    == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER
+                    && !st.getValue(net.minecraft.world.level.block.DoorBlock.OPEN);
+        }
+        return false;
+    }
+
+    private static boolean hasMasonryWithin(ServerLevel level, BlockPos p, int radius) {
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dy = -radius; dy <= radius; dy++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (dx == 0 && dy == 0 && dz == 0) continue;
+                    m.set(p.getX() + dx, p.getY() + dy, p.getZ() + dz);
+                    if (isStrongholdMasonry(level.getBlockState(m))) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isWalkableStrongholdCell(ServerLevel level, BlockPos p) {
+        BlockState feet = level.getBlockState(p);
+        BlockState head = level.getBlockState(p.above());
+        BlockState floor = level.getBlockState(p.below());
+        if (!feet.getFluidState().isEmpty() || !head.getFluidState().isEmpty() || !floor.getFluidState().isEmpty()) {
+            return false;
+        }
+        if (!feet.getCollisionShape(level, p).isEmpty() || !head.getCollisionShape(level, p.above()).isEmpty()) {
+            return false;
+        }
+        return !floor.getCollisionShape(level, p.below()).isEmpty();
+    }
+
+    private void scanStrongholdFrontier() {
+        lastFrontierScanTick = me.tickCount;
+        ServerLevel level = body.level();
+        BlockPos c = me.blockPosition();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int x = -14; x <= 14; x++) {
+            for (int z = -14; z <= 14; z++) {
+                if (!level.hasChunk((c.getX() + x) >> 4, (c.getZ() + z) >> 4)) continue;
+                for (int y = -6; y <= 6; y++) {
+                    m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
+                    BlockState st = level.getBlockState(m);
+                    if (isStrongholdDoorway(st)) {
+                        if (frontier.isKnownDoorway(m.getX(), m.getY(), m.getZ())) continue;
+                        if (!hasMasonryWithin(level, m, 1)) continue;
+                        if (!body.visible(m)) continue;
+                        frontier.addDoorway(m.getX(), m.getY(), m.getZ());
+                    } else if (!frontier.isKnownCell(m.getX(), m.getY(), m.getZ())
+                            && isWalkableStrongholdCell(level, m)
+                            && hasMasonryWithin(level, m, 3)
+                            && body.visible(m)) {
+                        frontier.addCell(m.getX(), m.getY(), m.getZ());
+                    }
+                }
+            }
+        }
+    }
+
+    private Status stepStrongholdFrontier() {
+        ServerLevel level = body.level();
+        frontier.markVisited(me.getBlockX(), me.getBlockY(), me.getBlockZ());
+        if (me.tickCount - lastFrontierScanTick >= 20 || frontierTarget == null) {
+            scanStrongholdFrontier();
+        }
+        if (frontierTarget != null) {
+            BlockPos targetPos = new BlockPos(frontierTarget.x(), frontierTarget.y(), frontierTarget.z());
+            double dSq = me.blockPosition().distSqr(targetPos);
+            frontierGate.observeMin(me.tickCount, dSq, 2.0, "frontier=" + targetPos.toShortString());
+            if (frontierTarget.doorway()) {
+                if (dSq <= 16) {
+                    BlockState st = level.getBlockState(targetPos);
+                    if (isStrongholdDoorway(st)) {
+                        if (!body.mayChange(targetPos)) {
+                            frontier.markFailed(frontierTarget);
+                            body.dbg("end: stronghold doorway not modifiable at " + targetPos.toShortString()
+                                    + " (visited=" + frontier.visitedCount() + ", pending=" + frontier.pendingCount()
+                                    + ", failed=" + frontier.failedCount() + ")");
+                            body.clearApproach("stronghold doorway not modifiable");
+                            frontierTarget = null;
+                        } else {
+                            destroyAndAbsorb(targetPos, st);
+                            return Status.RUNNING;
+                        }
+                    } else {
+                        frontier.markDoorwayCleared(frontierTarget.x(), frontierTarget.y(), frontierTarget.z());
+                        frontierTarget = null;
+                        lastFrontierScanTick = -10000;
+                        scanStrongholdFrontier();
+                    }
+                }
+            } else if (dSq <= 9) {
+                frontier.markVisited(frontierTarget.x(), frontierTarget.y(), frontierTarget.z());
+                frontierTarget = null;
+                lastFrontierScanTick = -10000;
+                scanStrongholdFrontier();
+            }
+            if (frontierTarget != null && (body.stuckAbort() || frontierGate.trip(me.tickCount, 240) != null)) {
+                frontier.markFailed(frontierTarget);
+                body.dbg("end: stronghold frontier target failed at " + targetPos.toShortString()
+                        + " (visited=" + frontier.visitedCount() + ", pending=" + frontier.pendingCount()
+                        + ", failed=" + frontier.failedCount() + ")");
+                body.clearApproach("stronghold frontier target failed");
+                frontierTarget = null;
+            }
+        }
+        if (frontierTarget == null) {
+            frontierTarget = frontier.nextNearest(me.getBlockX(), me.getBlockY(), me.getBlockZ());
+            if (frontierTarget == null) return null;
+            frontierGate.reset(me.tickCount);
+        }
+        body.travelNav(new BlockPos(frontierTarget.x(), frontierTarget.y(), frontierTarget.z()), false);
+        return Status.RUNNING;
+    }
+
+    private boolean isBlockedBySurfaceWater(ServerLevel level, BlockPos p) {
+        if (!level.getFluidState(p).isEmpty()
+                || !level.getFluidState(p.above()).isEmpty()
+                || !level.getFluidState(p.below()).isEmpty()) return true;
+        boolean adjFluid = false;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            if (!level.getFluidState(p.relative(d)).isEmpty()
+                    || !level.getFluidState(p.below().relative(d)).isEmpty()) {
+                adjFluid = true;
+                break;
+            }
+        }
+        if (!adjFluid) return false;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            if (DryShoreLocator.isSafeDryStairStep(level, p, d.getStepX(), d.getStepZ())) return false;
+        }
+        return true;
+    }
+
     /** Avoid burning shaft starts in open ocean water: locate dry shore or shallow seafloor via DryShoreLocator. */
     private Status handleSurfaceWater() {
         if (seafloorTarget != null) return stepSeafloorEntry();
         BlockPos p = me.blockPosition();
         if (body.level().dimensionType().hasCeiling() || p.getY() < 52) return null;
-        if (body.level().getFluidState(p).isEmpty() && body.level().getFluidState(p.above()).isEmpty()) return null;
+        if (!isBlockedBySurfaceWater(body.level(), p)) return null;
         DryShoreLocator.Result dryRes = findDryShaftSite();
         if (dryRes.found()) {
             Point dry = new Point(dryRes.pos().getX() + 0.5, dryRes.pos().getZ() + 0.5);
@@ -642,9 +887,17 @@ final class Explorer {
                     body.level(), originPos, 48, 34, 58, body::skipBlocked);
             if (floorRes.found()) {
                 seafloorTarget = floorRes.pos();
-                seafloorUntil = me.tickCount + 800;
+                seafloorCapped = false;
+                seafloorDrainUntil = 0;
+                seafloorUntil = 0;
+                searchingDryLand = false;
+                Point targetPt = new Point(seafloorTarget.getX() + 0.5, seafloorTarget.getZ() + 0.5);
                 body.dbg("end: no dry land near ocean stronghold, entering via seafloor at "
                         + seafloorTarget.toShortString() + " (" + floorRes.reason() + ")");
+                if (here().dist(targetPt) > 6) {
+                    beginLeg(targetPt, "end");
+                    return Status.RUNNING;
+                }
                 return stepSeafloorEntry();
             }
             body.dbg("end: no dry land or shallow seafloor entry found (" + floorRes.reason() + ")");
@@ -665,53 +918,170 @@ final class Explorer {
                 });
     }
 
+    private void clearSeafloorEntry() {
+        seafloorTarget = null;
+        seafloorCapped = false;
+        seafloorDrainUntil = 0;
+        seafloorUntil = 0;
+        digAirTicks = 0;
+    }
+
+    private void destroyAndAbsorb(BlockPos c, BlockState st) {
+        var fake = body.fakePlayer();
+        fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, body.equipBestTool(st));
+        fake.gameMode.destroyBlock(c);
+        fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.ItemStack.EMPTY);
+        body.absorbFresh(new net.minecraft.world.phys.AABB(c).inflate(3.0));
+    }
+
+    private Status abortSeafloorEntry(ServerLevel level, BlockPos entry, String reason) {
+        boolean inWater = me.isInWater() || !level.getFluidState(me.blockPosition()).isEmpty();
+        clearSeafloorEntry();
+        if (inWater) {
+            body.fail("couldn't complete seafloor entry at " + entry.toShortString() + " (" + reason + ")");
+            return Status.FAILED;
+        }
+        return null;
+    }
+
+    private void diveToward(BlockPos target) {
+        if (!me.isInWater()) {
+            body.travelNav(target);
+            return;
+        }
+        me.getNavigation().stop();
+        double dx = (target.getX() + 0.5) - me.getX();
+        double dz = (target.getZ() + 0.5) - me.getZ();
+        double horiz = Math.hypot(dx, dz);
+        if (horiz > 0.2 && me.getY() > target.getY() + 1.0) {
+            double vx = dx / horiz * 0.14;
+            double vz = dz / horiz * 0.14;
+            double vy = Math.max(me.getDeltaMovement().y, 0.0);
+            me.setDeltaMovement(vx, vy, vz);
+            return;
+        }
+        me.suppressFloatThisTick();
+        double vx = horiz > 0.1 ? dx / horiz * 0.08 : 0.0;
+        double vz = horiz > 0.1 ? dz / horiz * 0.08 : 0.0;
+        double vy = me.getY() > target.getY() + 0.1 ? -0.30 : me.getDeltaMovement().y;
+        me.setDeltaMovement(vx, vy, vz);
+    }
+
     private Status stepSeafloorEntry() {
-        if (me.tickCount > seafloorUntil) { seafloorTarget = null; return null; }
+        if (seafloorUntil == 0) seafloorUntil = me.tickCount + 2400;
         ServerLevel level = body.level();
-        if (me.getBlockY() > seafloorTarget.getY() - 3 && me.blockPosition().distSqr(seafloorTarget) > 12) {
-            body.travelNav(seafloorTarget);
+        BlockPos entry = seafloorTarget;
+        if (me.tickCount > seafloorUntil) return abortSeafloorEntry(level, entry, "timeout");
+        if (!seafloorCapped) {
+            if (me.getBlockY() > entry.getY() - 3 && me.blockPosition().distSqr(entry) > 12) {
+                diveToward(entry);
+                return Status.RUNNING;
+            }
+            for (int dy = 1; dy <= 3; dy++) {
+                BlockPos c = entry.below(dy);
+                BlockState st = level.getBlockState(c);
+                if (!st.isAir() && st.getFluidState().isEmpty() && !st.is(Blocks.BEDROCK)) {
+                    if (!body.mayChange(c)) return abortSeafloorEntry(level, entry, "cannot modify " + c.toShortString());
+                    destroyAndAbsorb(c, st);
+                    return Status.RUNNING;
+                }
+            }
+            BlockPos roof = entry.below();
+            if (me.getBlockY() > entry.getY() - 3
+                    || me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(roof))) {
+                diveToward(entry.below(3));
+                return Status.RUNNING;
+            }
+            if (!level.getBlockState(roof).isSolid() || !level.getFluidState(roof).isEmpty()) {
+                String scaffold = body.scaffoldItem();
+                if (scaffold == null) {
+                    for (int dy = 4; dy <= 5; dy++) {
+                        BlockPos c = entry.below(dy);
+                        BlockState st = level.getBlockState(c);
+                        if (!st.isAir() && st.getFluidState().isEmpty() && !st.is(Blocks.BEDROCK)) {
+                            if (!body.mayChange(c)) return abortSeafloorEntry(level, entry, "cannot modify " + c.toShortString());
+                            destroyAndAbsorb(c, st);
+                            return Status.RUNNING;
+                        }
+                    }
+                    return abortSeafloorEntry(level, entry, "no scaffold block to cap roof");
+                }
+                if (!body.mayChange(roof)) {
+                    return abortSeafloorEntry(level, entry, "cannot modify " + roof.toShortString());
+                }
+                if (!body.placeScaffold(roof, scaffold)) {
+                    return abortSeafloorEntry(level, entry, "placeScaffold failed at " + roof.toShortString());
+                }
+            }
+            if (level.getBlockState(roof).isSolid() && level.getFluidState(roof).isEmpty()) {
+                seafloorCapped = true;
+                seafloorDrainUntil = me.tickCount + 40;
+                body.dbg("end: capped seafloor shaft roof at " + roof.toShortString()
+                        + ", waiting for shaft to drain");
+            }
             return Status.RUNNING;
         }
-        BlockPos roof = seafloorTarget.below();
-        for (int dy = 1; dy <= 3; dy++) {
-            BlockPos c = seafloorTarget.below(dy);
-            BlockState st = level.getBlockState(c);
-            if (!st.isAir() && st.getFluidState().isEmpty() && !st.is(Blocks.BEDROCK)) {
-                if (!body.mayChange(c)) { seafloorTarget = null; return null; }
-                body.fakePlayer().gameMode.destroyBlock(c);
+        for (int dy = 2; dy <= 5; dy++) {
+            if (!level.getFluidState(entry.below(dy)).isEmpty()) {
+                if (me.tickCount > seafloorDrainUntil) {
+                    body.dbg("end: seafloor shaft did not drain after capping roof");
+                    return abortSeafloorEntry(level, entry, "shaft did not drain");
+                }
+                body.patient();
                 return Status.RUNNING;
             }
         }
-        if (me.getBlockY() > seafloorTarget.getY() - 3) {
-            body.travelNav(seafloorTarget.below(3));
+        for (int dy = 4; dy <= 5; dy++) {
+            BlockPos c = entry.below(dy);
+            BlockState st = level.getBlockState(c);
+            if (!st.isAir() && st.getFluidState().isEmpty() && !st.is(Blocks.BEDROCK)) {
+                if (!body.mayChange(c)) return abortSeafloorEntry(level, entry, "cannot modify " + c.toShortString());
+                destroyAndAbsorb(c, st);
+                return Status.RUNNING;
+            }
+        }
+        if (me.getBlockY() > entry.getY() - 5 || !me.onGround()) {
+            if (me.getBlockX() == entry.getX() && me.getBlockZ() == entry.getZ()) {
+                me.getNavigation().stop();
+                body.patient();
+            } else {
+                body.travelNav(entry.below(5));
+            }
             return Status.RUNNING;
         }
-        if (!level.getBlockState(roof).isSolid()) {
-            String scaffold = body.scaffoldItem();
-            if (scaffold != null && body.mayChange(roof)) body.placeScaffold(roof, scaffold);
-        }
-        seafloorTarget = null;
-        return Status.RUNNING;
+        clearSeafloorEntry();
+        digTurns = 0;
+        digAirTicks = 0;
+        digY = me.getBlockY();
+        digDir = Exploration.chooseDigDir(me.getX(), me.getZ(), endOrigin, 0);
+        return digStair();
     }
 
     /** One staircase step down in the current dig direction; turns aside from fluids and every 16 blocks down. */
     private Status digStair() {
-        if (digY - me.getBlockY() >= 16) { digY = me.getBlockY(); digDir = (digDir + 1) % 4; digTurns = 0; }
+        if (!me.onGround()) {
+            if (++digAirTicks <= 40) return Status.RUNNING;
+        } else {
+            digAirTicks = 0;
+        }
+        if (digY - me.getBlockY() >= 16) {
+            digY = me.getBlockY();
+            digTurns = 0;
+            digDir = Exploration.chooseDigDir(me.getX(), me.getZ(), endOrigin, (digDir + 1) % 4);
+        }
         int dx = digDir == 0 ? 1 : digDir == 2 ? -1 : 0;
         int dz = digDir == 1 ? 1 : digDir == 3 ? -1 : 0;
         BlockPos p = me.blockPosition();
         BlockPos feet = p.offset(dx, -1, dz), head = feet.above(), above = head.above();
-        for (BlockPos cell : java.util.List.of(feet, head, above, feet.below())) {
-            if (!body.level().getFluidState(cell).isEmpty()) {
-                if (++digTurns > 4) {
-                    body.fail("lava or water blocks the way down to the stronghold");
-                    return Status.FAILED;
-                }
-                body.dbg("end: fluid in the staircase at " + cell.toShortString() + ", turning aside");
-                digDir = (digDir + 1) % 4;
-                digY = me.getBlockY();
-                return Status.RUNNING;
+        if (!DryShoreLocator.isSafeDryStairStep(body.level(), p, dx, dz)) {
+            if (++digTurns > 4) {
+                body.fail("lava or water blocks the way down to the stronghold");
+                return Status.FAILED;
             }
+            body.dbg("end: fluid in the staircase near " + feet.toShortString() + ", turning aside");
+            digDir = (digDir + 1) % 4;
+            digY = me.getBlockY();
+            return Status.RUNNING;
         }
         for (BlockPos cell : java.util.List.of(above, head, feet)) {
             var state = body.level().getBlockState(cell);
@@ -721,7 +1091,13 @@ final class Explorer {
                 body.fail("I'm not allowed to dig through " + cell.toShortString());
                 return Status.FAILED;
             }
-            body.fakePlayer().gameMode.destroyBlock(cell);
+            String brokenId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+            destroyAndAbsorb(cell, state);
+            if (!strongholdEntered && me.getBlockY() < 45 && STRONGHOLD_BLOCKS.contains(brokenId)) {
+                strongholdEntered = true;
+                lastFrontierScanTick = -10000;
+                body.dbg("end: broke " + brokenId + " at " + cell.toShortString() + ", switching to corridor frontier");
+            }
             return Status.RUNNING;
         }
         body.travelNav(feet); // goto(frameCell) through unified navigation, not a vanilla hop

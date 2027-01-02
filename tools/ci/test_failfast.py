@@ -206,3 +206,100 @@ print("harness fresh-g0, cap grace and final proof poll present OK")
 assert "log_seen = mark" in src, "fail-fast must observe goal-start lines emitted during setup"
 assert 'end_marker = "P2PROBE DONE %d" % PROBE_SEQ[0]' in src, "probe end marker must not contain the probe marker"
 assert "return any(marker in l and end_marker not in l for l in lines[mark:])" in src, "probe must judge its own reply"
+
+
+# --- playthrough.py bracketed status() / send_order() harness tests ---------------------
+def _load_playthrough_helpers():
+    import re, time as _time
+    p_src = (CI / "playthrough.py").read_text()
+    start = p_src.index("DIMS = (")
+    end = p_src.index("\ndef failure_dump(")
+    class FakeProc:
+        def poll(self):
+            return None
+    class FakeTime:
+        def __init__(self):
+            self.now = 0.0
+        def time(self):
+            return self.now
+        def sleep(self, dt):
+            self.now += dt
+    ns = {"re": re, "time": FakeTime(), "proc": FakeProc(), "lines": [], "send": lambda cmd, pause=0: None}
+    exec(compile(p_src[start:end], "playthrough.py", "exec"), ns)
+    return ns
+
+# (a) Late overworld status reply arriving before nether's STATUS_START must not be tagged the_nether.
+pt = _load_playthrough_helpers()
+def _late_overworld_send(cmd, pause=0):
+    if cmd == "say STATUS_START 1 minecraft:overworld":
+        pt["lines"].append("[Server] STATUS_START 1 minecraft:overworld\n")
+    elif cmd == "time query gametime":
+        pt["lines"].append("The time is 12345\n")
+    elif cmd == "say STATUS_END 1 minecraft:overworld":
+        # Overworld reply didn't make it before STATUS_END 1.
+        pt["lines"].append("[Server] STATUS_END 1 minecraft:overworld\n")
+    elif cmd == "say STATUS_START 2 minecraft:the_nether":
+        # Late overworld reply leaks BEFORE nether's STATUS_START.
+        pt["lines"].append("Player Two @ -432, 62, -1568 goal=Follow[] inv={minecraft:ender_eye=18}\n")
+        pt["lines"].append("[Server] STATUS_START 2 minecraft:the_nether\n")
+    elif cmd == "say STATUS_END 2 minecraft:the_nether":
+        pt["lines"].append("[Server] STATUS_END 2 minecraft:the_nether\n")
+    elif cmd == "say STATUS_START 3 minecraft:the_end":
+        pt["lines"].append("[Server] STATUS_START 3 minecraft:the_end\n")
+    elif cmd == "say STATUS_END 3 minecraft:the_end":
+        pt["lines"].append("[Server] STATUS_END 3 minecraft:the_end\n")
+pt["send"] = _late_overworld_send
+gt, dim, goal, inv, pos = pt["status"]()
+assert gt == 12345 and dim is None and pos is None, (gt, dim, pos)
+
+# Matching overworld bracket still succeeds cleanly.
+pt = _load_playthrough_helpers()
+def _ok_overworld_send(cmd, pause=0):
+    if cmd.startswith("say STATUS_START "):
+        pt["lines"].append("[Server] " + cmd[4:] + "\n")
+    elif cmd == "time query gametime":
+        pt["lines"].append("The time is 22222\n")
+    elif cmd == "execute in minecraft:overworld run companion status":
+        pt["lines"].append("Player Two @ -432, 62, -1568 goal=Explore[kind=end] inv={minecraft:ender_eye=18}\n")
+    elif cmd.startswith("say STATUS_END "):
+        pt["lines"].append("[Server] " + cmd[4:] + "\n")
+pt["send"] = _ok_overworld_send
+gt, dim, goal, inv, pos = pt["status"]()
+assert (gt, dim, goal, pos) == (22222, "minecraft:overworld", "Explore[kind=end]", (-432, 62, -1568)), (gt, dim, goal, pos)
+assert inv == {"minecraft:ender_eye": 18}, inv
+
+# (b) send_order() detects "You don't have a companion here" strictly inside ORDER_START/ORDER_END.
+pt = _load_playthrough_helpers()
+def _missing_order_send(cmd, pause=0):
+    if cmd.startswith("say ORDER_START "):
+        pt["lines"].append("[Server] " + cmd[4:] + "\n")
+    elif "companion tell " in cmd:
+        pt["lines"].append("You don't have a companion here. Use /companion spawn.\n")
+    elif cmd.startswith("say ORDER_END "):
+        pt["lines"].append("[Server] " + cmd[4:] + "\n")
+pt["send"] = _missing_order_send
+omark, missing = pt["send_order"]("minecraft:the_nether", (-432, 62, -1568), "enter the end")
+assert omark == 0 and missing is True, (omark, missing)
+
+# Fast-fail diagnostic messages exist in playthrough.py for dim is None and retry failure.
+pt_src = (CI / "playthrough.py").read_text()
+assert "order delivery failed: companion not found in any dimension after status refresh" in pt_src
+assert 'f"order delivery failed: companion not found in {dim} after status refresh"' in pt_src
+
+# (c) GoalFailureDetector observes goal-start emitted BEFORE ORDER_END when log_seen = order_mark.
+pt = _load_playthrough_helpers()
+pt["lines"].append("old line\n")
+def _order_with_goal_start(cmd, pause=0):
+    if cmd.startswith("say ORDER_START "):
+        pt["lines"].append("[Server] " + cmd[4:] + "\n")
+    elif "companion tell " in cmd:
+        pt["lines"].append("decision-event decision/brain/goal-start Explore[kind=end]; ordered/queued goal\n")
+    elif cmd.startswith("say ORDER_END "):
+        pt["lines"].append("[Server] " + cmd[4:] + "\n")
+pt["send"] = _order_with_goal_start
+omark, missing = pt["send_order"]("minecraft:overworld", (-432, 62, -1568), "enter the end")
+assert omark == 1 and missing is False
+d = GoalFailureDetector()
+assert d.observe(pt["lines"][omark:]) is None
+assert d.observe(["decision-event decision/brain/idle-enter Obtain[item=minecraft:iron_axe, count=1] from Follow[]; idle gate: queue=0"])
+print("playthrough bracketed status(), send_order(), and goal-start arming OK")

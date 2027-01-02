@@ -707,7 +707,7 @@ final class EntityBody implements Body {
                                int placements, boolean partial, String reason) { return planning.commitPath(dest, work, nodes, placements, partial, reason); }
 
     /** Situation changed: end the committed path with a recorded reason. */
-    private void clearApproach(String reason) { planning.clearApproach(reason); }
+    void clearApproach(String reason) { planning.clearApproach(reason); }
 
     /** Path walked to its end: complete, not invalidated; may be planned again later. */
     private void completeApproach() { planning.completeApproach(); }
