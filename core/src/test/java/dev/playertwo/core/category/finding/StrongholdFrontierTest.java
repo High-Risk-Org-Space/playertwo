@@ -8,12 +8,12 @@ final class StrongholdFrontierTest {
     @Test
     void deduplicatesWithinSameCoarseCell() {
         StrongholdFrontier f = new StrongholdFrontier();
-        f.addCell(0, 10, 0);
-        f.addCell(3, 13, 3);
-        assertTrue(f.isKnownCell(1, 11, 2));
+        f.addCell(0, 8, 0);
+        f.addCell(3, 11, 3);
+        assertTrue(f.isKnownCell(1, 10, 2));
         assertEquals(1, f.pendingCount());
 
-        f.markVisited(2, 12, 2);
+        f.markVisited(2, 9, 2);
         assertEquals(0, f.pendingCount());
         assertEquals(1, f.visitedCount());
         f.addCell(1, 10, 1);
