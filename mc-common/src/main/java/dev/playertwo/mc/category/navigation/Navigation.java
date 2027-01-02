@@ -351,6 +351,11 @@ public final class Navigation {
         if (base == null) base = host.poiAt(dev.playertwo.core.work.Pois.Kind.STORAGE);
         if (base == null) { host.event("nav", "returnToBase", "no-base-poi", null, reason); return Status.FAILED; }
         if (me.blockPosition().distSqr(base) <= 16) { baseReturnTarget = null; return Status.SUCCESS; }
+        if (host.stuckAbort()) {
+            baseReturnTarget = null;
+            host.event("nav", "returnToBase", "aborted", base, "stuck during base return: " + reason);
+            return Status.FAILED;
+        }
         if (!base.equals(baseReturnTarget)) {
             baseReturnTarget = base.immutable();
             host.event("nav", "returnToBase", "goto-base", base, "state-check: " + reason + " from " + me.blockPosition().toShortString()
