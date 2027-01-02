@@ -39,7 +39,8 @@ public final class DecisionLogCoalescer {
         Map<String, Slot> seen = new LinkedHashMap<>();
         for (String[] line : lines) {
             String key = line[0] + '|' + line[1] + '|' + line[2];
-            Slot slot = active.get(key);
+            Slot slot = seen.get(key);
+            if (slot == null) slot = active.get(key);
             if (slot == null) {
                 slot = new Slot(line[0], line[1], line[2], tick);
                 emit.accept(line);

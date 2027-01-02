@@ -34,7 +34,8 @@ public final class EquipAdequacy {
     public static boolean adequate(List<Piece> worn, double threatDamage, double health) {
         if (threatDamage <= 0) return true;
         double perHit = threatDamage * (1 - protection(worn) / 25.0);
-        return perHit > 0 && health / perHit >= 4; // survive at least four hits: time to eat/flee
+        if (perHit <= 0) return health > 0;
+        return health / perHit >= 4; // survive at least four hits: time to eat/flee
     }
 
     /**
