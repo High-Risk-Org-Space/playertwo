@@ -104,6 +104,7 @@ public final class ComponentMap {
             c("core/src/main/java/dev/playertwo/core/progress/Experience.java", "Experience", cat(Category.STATE_MANAGEMENT), "own experience level state"),
             c("core/src/main/java/dev/playertwo/core/progress/Progress.java", "Progress", cat(Category.STATE_MANAGEMENT), "growth: stats and skill state"),
             c("core/src/main/java/dev/playertwo/core/prospect/OreDepth.java", "OreDepth", cat(Category.FINDING), "where to branch-mine, from worldgen data"),
+            c("core/src/main/java/dev/playertwo/core/report/DecisionLogCoalescer.java", "DecisionLogCoalescer", INFRA, "repeated decision-event log lines collapsed to first + xN"),
             c("core/src/main/java/dev/playertwo/core/report/EventRing.java", "EventRing", INFRA, "failure-dump event ring"),
             c("core/src/main/java/dev/playertwo/core/report/MovementTrail.java", "MovementTrail", INFRA, "failure-dump movement trail"),
             c("core/src/main/java/dev/playertwo/core/report/Report.java", "Report", INFRA, "report packing"),
