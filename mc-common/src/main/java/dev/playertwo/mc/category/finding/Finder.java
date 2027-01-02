@@ -91,6 +91,7 @@ public final class Finder {
     private int prospectLastAdvances;
     private boolean prospectInPlaceExhausted;
     private BlockPos prospectMoveTarget;
+    private BlockPos prospectMoveStart;
     private int prospectMoveTick;
 
     /** Sampled height distributions, keyed by dimension + biome + block; the registry doesn't change mid-world. */
@@ -363,6 +364,7 @@ public final class Finder {
                         : from.getY();
                 if (ty >= minTop) {
                     BlockPos cand = new BlockPos(tx, Math.min(ty, branchY), tz);
+                    if (host.skipBlocked(cand)) continue;
                     if (loaded && ((level().getBlockState(cand).isAir() && level().canSeeSky(cand))
                             || !level().getFluidState(cand).isEmpty()
                             || !level().getFluidState(cand.above()).isEmpty()
@@ -379,6 +381,7 @@ public final class Finder {
             // Do not reset prospectGate on an in-place failure; after 4 consecutive
             // in-place rotations without advancing, stop prospecting cleanly instead of spinning.
             prospectMoveTarget = null;
+            prospectMoveStart = null;
             prospectInPlaceRelocates++;
             reporter.dbg("prospecting " + host.prospectId() + " relocating (" + reason + ") in place at "
                     + from.toShortString() + " heading " + dir + " (no interior target, "
@@ -391,35 +394,59 @@ public final class Finder {
             }
             return;
         }
-        prospectInPlaceRelocates = 0;
-        prospectInPlaceExhausted = false;
         prospectGate.reset(me.tickCount);
         prospectMoveTarget = target;
+        prospectMoveStart = from;
         prospectMoveTick = me.tickCount;
         reporter.dbg("prospecting " + host.prospectId() + " relocating (" + reason + ") at "
                 + from.toShortString() + " heading " + dir + " to " + prospectMoveTarget.toShortString());
         reporter.event("prospect", "prospect", "relocate", null, reason);
     }
 
+    private void finishRelocateAbort(BlockPos p, String reason) {
+        reporter.event("prospect", "prospect", "relocate-arrived", prospectMoveTarget, reason);
+        BlockPos start = prospectMoveStart;
+        prospectMoveTarget = null;
+        prospectMoveStart = null;
+        if (start != null && p.distSqr(start) > 64) {
+            prospectInPlaceRelocates = 0;
+        } else if (start != null) {
+            prospectInPlaceRelocates++;
+            if (prospectInPlaceRelocates >= 4) {
+                prospectInPlaceExhausted = true;
+                host.prospectActive(false);
+                reporter.event("prospect", "prospect", "relocate-exhausted", p, "relocate failed: " + reason);
+            }
+        }
+        prospectGate.reset(me.tickCount);
+    }
+
     public boolean prospectMoveStep() {
         if (prospectMoveTarget == null) return false;
+        BlockPos p = me.blockPosition();
+        if (host.skipBlocked(prospectMoveTarget)) {
+            finishRelocateAbort(p, "nav-skipped");
+            return false;
+        }
         if (level().hasChunk(prospectMoveTarget.getX() >> 4, prospectMoveTarget.getZ() >> 4)) {
             boolean openSky = level().getBlockState(prospectMoveTarget).isAir() && level().canSeeSky(prospectMoveTarget);
             boolean wet = !level().getFluidState(prospectMoveTarget).isEmpty()
                     || !level().getFluidState(prospectMoveTarget.above()).isEmpty();
             if (openSky || wet) {
-                reporter.event("prospect", "prospect", "relocate-arrived", prospectMoveTarget, openSky ? "open-sky" : "fluid");
-                prospectMoveTarget = null;
-                prospectGate.reset(me.tickCount);
+                finishRelocateAbort(p, openSky ? "open-sky" : "fluid");
                 return false;
             }
         }
-        BlockPos p = me.blockPosition();
-        if (p.distSqr(prospectMoveTarget) <= 9 || me.tickCount - prospectMoveTick > 2400) {
-            reporter.event("prospect", "prospect", "relocate-arrived", prospectMoveTarget,
-                    p.distSqr(prospectMoveTarget) <= 9 ? "arrived" : "expired");
+        if (p.distSqr(prospectMoveTarget) <= 9) {
+            reporter.event("prospect", "prospect", "relocate-arrived", prospectMoveTarget, "arrived");
             prospectMoveTarget = null;
+            prospectMoveStart = null;
+            prospectInPlaceRelocates = 0;
             prospectGate.reset(me.tickCount);
+            return false;
+        }
+        if (me.tickCount - prospectMoveTick > 2400) {
+            finishRelocateAbort(p, "expired");
             return false;
         }
         host.noteProgress();
@@ -536,6 +563,12 @@ public final class Finder {
         }
         BlockPos p = me.blockPosition();
         if (prospectMoveStep()) return true;
+        if (!host.prospectActive()) {
+            prospectInPlaceExhausted = false;
+            prospectInPlaceRelocates = 0;
+            host.prospectId(null);
+            return false;
+        }
         if (me.isInWater()) {
             prospectWaterTicks++;
             boolean nearSurface = !level().dimensionType().hasCeiling()

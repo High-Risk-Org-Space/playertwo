@@ -212,6 +212,11 @@ public final class CastController {
             return Status.RUNNING;
         }
 
+        if (host.prospectActive() && me.getAirSupply() > 60) {
+            if (host.prospectMoveStep()) return Status.RUNNING;
+            if (!host.prospectActive()) return failRelocateExhausted(src);
+        }
+
         Status dryStatus = ensureDryFooting(src, scan);
         if (dryStatus != null) return dryStatus;
 
@@ -319,6 +324,7 @@ public final class CastController {
             host.prospectCursor(null);
         }
         if (host.prospectMoveStep()) return Status.RUNNING;
+        if (!host.prospectActive()) return failRelocateExhausted(src);
 
         clearSearchLegAndApproach("casting descent");
         activeNavTarget = null;
