@@ -13,6 +13,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -1403,20 +1404,30 @@ public final class Navigation {
         return p.equals(stairBlockedHere) && host.stairBlockedDirs().containsKey(d);
     }
 
+    private boolean hasNonLavaFluid(BlockPos a) {
+        for (BlockPos q : new BlockPos[]{a.above(), a, a.below(), a.below(2)}) {
+            var fs = level().getFluidState(q);
+            if (!fs.isEmpty() && !fs.is(FluidTags.LAVA)) return true;
+        }
+        return false;
+    }
+
     private void preferRockStairHeading(BlockPos p) {
-        BlockPos ahead = p.relative(host.pdir()).below();
-        if (!isStairBlockedDir(p, host.pdir()) && naturalFloor(ahead)) return;
+        BlockPos stepAhead = p.relative(host.pdir());
+        BlockPos ahead = stepAhead.below();
+        if (!isStairBlockedDir(p, host.pdir()) && naturalFloor(ahead) && !hasNonLavaFluid(stepAhead)) return;
         for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
             if (isStairBlockedDir(p, d)) continue;
-            BlockPos floor = p.relative(d).below();
-            if (naturalFloor(floor)) { host.pdir(d); return; }
+            BlockPos cand = p.relative(d);
+            if (naturalFloor(cand.below()) && !hasNonLavaFluid(cand)) { host.pdir(d); return; }
         }
         // Outside the rock on a scaffold stair: head back toward the highest nearby natural
-        // ground, never turning back into a blocked direction or our own scaffold step.
+        // ground, never turning back into a blocked direction, own scaffold step, or water edge.
         net.minecraft.core.Direction toward = null;
         int best = Integer.MIN_VALUE;
         for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-            if (isStairBlockedDir(p, d) || isScaffold(p.relative(d).below())) continue;
+            BlockPos cand = p.relative(d);
+            if (isStairBlockedDir(p, d) || isScaffold(cand.below()) || hasNonLavaFluid(cand)) continue;
             int h = Integer.MIN_VALUE;
             for (int step = 1; step <= 12; step++) {
                 int x = p.getX() + d.getStepX() * step, z = p.getZ() + d.getStepZ() * step;
@@ -1428,9 +1439,10 @@ public final class Navigation {
             if (h > best) { best = h; toward = d; }
         }
         if (toward != null && best > p.getY() + 2) { host.pdir(toward); return; }
-        if (isStairBlockedDir(p, host.pdir()) || isScaffold(ahead)) {
+        if (isStairBlockedDir(p, host.pdir()) || isScaffold(ahead) || hasNonLavaFluid(stepAhead)) {
             for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                if (!isStairBlockedDir(p, d) && !isScaffold(p.relative(d).below())) {
+                BlockPos cand = p.relative(d);
+                if (!isStairBlockedDir(p, d) && !isScaffold(cand.below()) && !hasNonLavaFluid(cand)) {
                     host.pdir(d);
                     return;
                 }
@@ -1450,9 +1462,17 @@ public final class Navigation {
         preferRockStairHeading(p);
         BlockPos a = p.relative(host.pdir());
         var cells = java.util.List.of(a.above(), a, a.below());
-        NavigationHost.Dig r = host.digCells(cells, a.below());
+        boolean fluidBlocked = hasNonLavaFluid(a);
+        NavigationHost.Dig r = fluidBlocked ? NavigationHost.Dig.BLOCKED : host.digCells(cells, a.below());
         if (r == NavigationHost.Dig.DONE) { host.incProspectAdvances(); host.torchIfDark(p); host.stairBlockedDirs().clear(); host.stairDumped(false); stairBlockedHere = null; }
-        else if (r == NavigationHost.Dig.BLOCKED) { host.dbg("stair blocked at " + a.toShortString() + " heading " + host.pdir() + ": " + host.lastBlockedReason()); stairBlockedHere = p.immutable(); host.noteStairBlocked(p, host.pdir(), cells, a.below()); host.pdir(host.pdir().getClockWise()); host.incProspectBlocked(); }
+        else if (r == NavigationHost.Dig.BLOCKED) {
+            String reason = fluidBlocked ? "non-lava fluid ahead" : host.lastBlockedReason();
+            host.dbg("stair blocked at " + a.toShortString() + " heading " + host.pdir() + ": " + reason);
+            stairBlockedHere = p.immutable();
+            host.noteStairBlocked(p, host.pdir(), cells, a.below());
+            host.pdir(host.pdir().getClockWise());
+            host.incProspectBlocked();
+        }
         return true;
     }
 
