@@ -10,6 +10,13 @@ import java.util.Objects;
  */
 public final class CastStateMachine {
     /**
+     * Minimum cardinal dry neighbors required when leaving wet/narrow shoreline
+     * footing before entering {@link Phase#DESCEND_TO_LAVA}. Shared between
+     * {@code MOVE_TO_DRY_SHORE} search, landing, and {@code DESCEND_TO_LAVA} entry.
+     */
+    public static final int DRY_SHORE_MIN_NEIGHBORS = 2;
+
+    /**
      * Two Minecraft water fluid ticks (5 ticks each): enough for poured water
      * to convert the lava source beneath it and spread onto adjacent pool cells
      * before scanning/mining cast obsidian.
@@ -108,6 +115,46 @@ public final class CastStateMachine {
 
     public void clearDryTarget() {
         dryTarget = null;
+    }
+
+    /**
+     * Clear {@link #dryTarget()} after safely landing and commit to {@link Phase#DESCEND_TO_LAVA}
+     * so subsequent {@code stairDown} mining does not bounce back to shore relocation.
+     */
+    public Transition completeDryTarget(String reason) {
+        dryTarget = null;
+        return transition(Phase.DESCEND_TO_LAVA, reason);
+    }
+
+    /**
+     * Shared footing predicate for {@code MOVE_TO_DRY_SHORE} and {@code DESCEND_TO_LAVA}:
+     * both phases use the same {@link #DRY_SHORE_MIN_NEIGHBORS} threshold before descent
+     * begins, and once descending/tunneling on dry standable ground, only water or an
+     * unstable floor re-triggers shore relocation.
+     */
+    public boolean needsDryShore(boolean inWater, boolean dryStandable, boolean nearSurface, boolean dryLanding) {
+        if (inWater || !dryStandable) return true;
+        if (dryTarget != null) return true;
+        if (!nearSurface) return false;
+        if (phase == Phase.DESCEND_TO_LAVA || phase == Phase.TUNNEL_FOR_LAVA) return false;
+        return !dryLanding;
+    }
+
+    /**
+     * True when dry-shore relocation has reached {@link #dryTarget()} (or, near the surface,
+     * an equally inland cell along the way) on dry solid footing.
+     */
+    public boolean isDryTargetReached(
+            boolean onGround,
+            boolean inWater,
+            boolean nearSurface,
+            boolean dryStandable,
+            boolean atTarget,
+            boolean inland,
+            boolean dryLanding) {
+        if (!onGround || inWater || !dryStandable) return false;
+        if (atTarget) return true;
+        return nearSurface ? inland : dryLanding;
     }
 
     /** Record water poured onto a lava source and enter {@link Phase#WAIT_FLUID_TICK}. */

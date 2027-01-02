@@ -225,6 +225,7 @@ public final class CastController {
         boolean nearSurface = !hasCeiling && (level.canSeeSky(p) || p.getY() >= host.surfaceAround() - 6);
 
         BlockPos dryTarget = toPos(state.dryTarget());
+        boolean dryStandable = DryShoreLocator.isDryStandable(level, p);
         if (dryTarget != null && (host.isSkipped(dryTarget)
                 || !DryShoreLocator.isDryStandable(level, dryTarget)
                 || (!nearSurface && dryTarget.getY() >= host.surfaceAround() - 6))) {
@@ -232,19 +233,21 @@ public final class CastController {
             dryTarget = null;
         }
 
-        if (dryTarget != null && me.onGround() && !me.isInWater()
-                && DryShoreLocator.isDryLanding(level, p, dryTarget, 2)) {
+        boolean inland = dryStandable && DryShoreLocator.shoreSupport(level, p).isInland();
+        boolean dryLanding = dryStandable
+                && DryShoreLocator.isDryLanding(level, p, null, CastStateMachine.DRY_SHORE_MIN_NEIGHBORS);
+        if (dryTarget != null && state.isDryTargetReached(
+                me.onGround(), me.isInWater(), nearSurface, dryStandable,
+                p.equals(dryTarget), inland, dryLanding)) {
             if (dryTarget.equals(host.approachTarget())) {
                 host.completeApproach();
+                activeNavTarget = null;
             }
-            clearDryTarget("landed on dry shore");
+            logTransition(state.completeDryTarget("landed on dry shore"), p);
             return null;
         }
 
-        boolean needsDryShore = me.isInWater()
-                || dryTarget != null
-                || (nearSurface && !DryShoreLocator.isDryLanding(level, p, null, 3));
-        if (!needsDryShore) return null;
+        if (!state.needsDryShore(me.isInWater(), dryStandable, nearSurface, dryLanding)) return null;
 
         if (dryTarget == null && (scan || state.phase() != Phase.MOVE_TO_DRY_SHORE)) {
             Predicate<BlockPos> blocked = pos -> host.isSkipped(pos)
@@ -253,7 +256,7 @@ public final class CastController {
             DryShoreLocator.Result res = nearSurface
                     ? DryShoreLocator.findDryShore(level, p, 128, 48,
                             level.getMinBuildHeight() + 1, level.getMaxBuildHeight() - 2,
-                            2, true, 0, blocked)
+                            CastStateMachine.DRY_SHORE_MIN_NEIGHBORS, true, 0, blocked)
                     : DryShoreLocator.findLocalDry(level, p, 10, -3, 8, 0, false,
                             pos -> blocked.test(pos) || (!hasCeiling && pos.getY() >= host.surfaceAround() - 6));
             if (!res.found() && nearSurface) {
