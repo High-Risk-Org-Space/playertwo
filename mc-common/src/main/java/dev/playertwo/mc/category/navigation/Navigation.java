@@ -1400,8 +1400,10 @@ public final class Navigation {
     }
 
 
+    private BlockPos stairBlockedHere;
+
     private boolean isStairBlockedDir(BlockPos p, net.minecraft.core.Direction d) {
-        return p.equals(host.stairBlockedAt()) && host.stairBlockedDirs().containsKey(d);
+        return p.equals(stairBlockedHere) && host.stairBlockedDirs().containsKey(d);
     }
 
     private void preferRockStairHeading(BlockPos p) {
@@ -1452,8 +1454,8 @@ public final class Navigation {
         BlockPos a = p.relative(host.pdir());
         var cells = java.util.List.of(a.above(), a, a.below());
         NavigationHost.Dig r = host.digCells(cells, a.below());
-        if (r == NavigationHost.Dig.DONE) { host.incProspectAdvances(); host.torchIfDark(p); host.stairBlockedDirs().clear(); host.stairDumped(false); }
-        else if (r == NavigationHost.Dig.BLOCKED) { host.dbg("stair blocked at " + a.toShortString() + " heading " + host.pdir() + ": " + host.lastBlockedReason()); host.noteStairBlocked(p, host.pdir(), cells, a.below()); host.pdir(host.pdir().getClockWise()); host.incProspectBlocked(); }
+        if (r == NavigationHost.Dig.DONE) { host.incProspectAdvances(); host.torchIfDark(p); host.stairBlockedDirs().clear(); host.stairDumped(false); stairBlockedHere = null; }
+        else if (r == NavigationHost.Dig.BLOCKED) { host.dbg("stair blocked at " + a.toShortString() + " heading " + host.pdir() + ": " + host.lastBlockedReason()); stairBlockedHere = p.immutable(); host.noteStairBlocked(p, host.pdir(), cells, a.below()); host.pdir(host.pdir().getClockWise()); host.incProspectBlocked(); }
         return true;
     }
 
