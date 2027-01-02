@@ -247,8 +247,7 @@ public final class Finder {
         var frame = WorldData.get(level().getServer()).pois(me.dataOwner()).named(Pois.Kind.CONSTRUCTION, "portal frame");
         if (frame.isPresent() && frame.get().at().dim().equals(dimensionId())) {
             BlockPos anchor = WorldData.pos(frame.get().at());
-            if (anchor.distSqr(c) <= PORTAL_RADIUS * PORTAL_RADIUS
-                    && level().hasChunkAt(anchor) && level().hasChunkAt(anchor.east())) {
+            if (level().hasChunkAt(anchor) && level().hasChunkAt(anchor.east())) {
                 candidates.add(anchor);
                 candidates.add(anchor.east());
             }
