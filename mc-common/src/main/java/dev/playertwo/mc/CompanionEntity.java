@@ -419,15 +419,6 @@ public class CompanionEntity extends CompanionBase {
         brain.tick();
     }
 
-    @Override
-    public void setRemoved(net.minecraft.world.entity.Entity.RemovalReason reason) {
-        super.setRemoved(reason);
-        if (reason == net.minecraft.world.entity.Entity.RemovalReason.UNLOADED_TO_CHUNK && level() instanceof ServerLevel) {
-            DebugLog.log(getName().getString(), "unloaded to chunk at " + blockPosition().toShortString()
-                    + " in " + level().dimension().location());
-        }
-    }
-
     private java.util.UUID pointFor;
     private int pointUntil;
 
