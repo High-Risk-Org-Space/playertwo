@@ -6,6 +6,7 @@ import dev.playertwo.core.category.finding.Exploration;
 import dev.playertwo.core.category.finding.Exploration.Bearing;
 import dev.playertwo.core.category.finding.Exploration.Point;
 import dev.playertwo.core.category.finding.Locator;
+import dev.playertwo.core.category.finding.StrongholdFrontier;
 import dev.playertwo.core.nav.ProgressGate;
 import dev.playertwo.mc.category.finding.DryShoreLocator;
 import java.util.ArrayList;
@@ -57,6 +58,11 @@ final class Explorer {
             "minecraft:nether_brick_wall", "minecraft:nether_wart");
     private static final Set<String> STRONGHOLD_BLOCKS = Set.of(
             "minecraft:mossy_stone_bricks", "minecraft:cracked_stone_bricks", "minecraft:end_portal_frame");
+    private static final Set<String> STRONGHOLD_MASONRY = Set.of(
+            "minecraft:stone_bricks", "minecraft:mossy_stone_bricks", "minecraft:cracked_stone_bricks",
+            "minecraft:infested_stone_bricks", "minecraft:infested_mossy_stone_bricks", "minecraft:infested_cracked_stone_bricks",
+            "minecraft:stone_brick_stairs", "minecraft:smooth_stone_slab",
+            "minecraft:iron_bars", "minecraft:iron_door", "minecraft:oak_door", "minecraft:bookshelf");
 
     private final CompanionEntity me;
     private final EntityBody body;
@@ -92,6 +98,11 @@ final class Explorer {
     private Point endOrigin;
     private final List<Point> triedShafts = new ArrayList<>();
     private final ProgressGate endGate = new ProgressGate("distance to end portal frame");
+    private final StrongholdFrontier frontier = new StrongholdFrontier();
+    private final ProgressGate frontierGate = new ProgressGate("distance to stronghold frontier");
+    private StrongholdFrontier.Target frontierTarget;
+    private boolean strongholdEntered;
+    private int lastFrontierScanTick = -10000;
     private int digDir; // 0 east, 1 south, 2 west, 3 north
     private int digY;
     private java.util.List<BlockPos> cachedEmptyFrames = java.util.List.of();
@@ -146,6 +157,11 @@ final class Explorer {
         portalLegTried = false;
         endStartedAt = me.tickCount;
         endGate.reset(me.tickCount);
+        frontier.reset();
+        frontierGate.reset(me.tickCount);
+        frontierTarget = null;
+        strongholdEntered = false;
+        lastFrontierScanTick = -10000;
         digDir = 0;
         digTurns = 0;
         digAirTicks = 0;
@@ -568,16 +584,18 @@ final class Explorer {
         } else {
             BlockPos c = me.blockPosition();
             BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-            for (int x = -40; x <= 40; x += 2) for (int z = -40; z <= 40; z += 2) {
+            for (int x = -36; x <= 36; x += 2) for (int z = -36; z <= 36; z += 2) {
                 if (!body.level().hasChunk((c.getX() + x) >> 4, (c.getZ() + z) >> 4)) continue;
-                for (int y = -28; y <= 28; y += 2) {
+                for (int y = -24; y <= 24; y++) {
                     m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
                     var state = body.level().getBlockState(m);
+                    boolean isPortal = state.is(net.minecraft.world.level.block.Blocks.END_PORTAL);
+                    boolean isEmptyFrame = state.is(net.minecraft.world.level.block.Blocks.END_PORTAL_FRAME)
+                            && !state.getValue(net.minecraft.world.level.block.EndPortalFrameBlock.HAS_EYE);
+                    if (!isPortal && !isEmptyFrame) continue;
                     if (!body.visible(m)) continue; // one sensing rule: frames found when the room is exposed, not x-rayed
-                    if (state.is(net.minecraft.world.level.block.Blocks.END_PORTAL)) portal = m.immutable();
-                    else if (state.is(net.minecraft.world.level.block.Blocks.END_PORTAL_FRAME)
-                            && !state.getValue(net.minecraft.world.level.block.EndPortalFrameBlock.HAS_EYE))
-                        emptyFrames.add(m.immutable());
+                    if (isPortal) portal = m.immutable();
+                    else emptyFrames.add(m.immutable());
                 }
             }
             // A sampled frame's neighbours may be empty too; collect the whole ring around the first hit.
@@ -600,7 +618,7 @@ final class Explorer {
             cachedPortal = portal;
         }
         if (portal != null) {
-            if (me.blockPosition().distSqr(portal) > 30 * 30) { body.travelNav(portal); return Status.RUNNING; }
+            if (me.blockPosition().distSqr(portal) > 30 * 30) { body.travelNav(portal, true); return Status.RUNNING; }
             return body.navigate("minecraft:the_end", null);
         }
         if (nearestFrame != null) {
@@ -627,17 +645,156 @@ final class Explorer {
                 body.dbg("end: " + endTrip.message() + "; digging staircase toward frame");
                 return digStair();
             }
-            body.travelNav(nearestFrame);
+            body.travelNav(nearestFrame, true);
             return Status.RUNNING;
         }
-        // No frames in loaded chunks: dig down from here, scanning as we go.
+        // Fair-play stronghold interior exploration once below surface and masonry is visible.
+        if (!strongholdEntered && me.getBlockY() < 45 && scan(STRONGHOLD_BLOCKS, 16, 4) != null) {
+            strongholdEntered = true;
+            lastFrontierScanTick = -10000;
+            body.dbg("end: entered stronghold near " + me.blockPosition().toShortString() + ", switching to corridor frontier");
+        }
+        if (strongholdEntered) {
+            Status explore = stepStrongholdFrontier();
+            if (explore != null) return explore;
+        }
+        // No frames or pending stronghold frontier in loaded chunks: dig down from here, scanning as we go.
         if (me.getBlockY() <= -45) {
-            body.fail("I dug down to " + me.getBlockY() + " and found no end portal room - the stronghold estimate must be off");
+            if (strongholdEntered) {
+                body.fail("I explored the stronghold down to " + me.getBlockY() + " (visited=" + frontier.visitedCount()
+                        + ", failed=" + frontier.failedCount() + ") and found no end portal room");
+            } else {
+                body.fail("I dug down to " + me.getBlockY() + " and found no end portal room - the stronghold estimate must be off");
+            }
             return Status.FAILED;
         }
         Status waterEntry = handleSurfaceWater();
         if (waterEntry != null) return waterEntry;
         return digStair();
+    }
+
+    private static boolean isStrongholdMasonry(BlockState st) {
+        return STRONGHOLD_MASONRY.contains(BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString());
+    }
+
+    private static boolean isStrongholdDoorway(BlockState st) {
+        if (st.is(Blocks.IRON_BARS)) return true;
+        if (st.is(Blocks.OAK_DOOR) || st.is(Blocks.IRON_DOOR)) {
+            return st.getValue(net.minecraft.world.level.block.DoorBlock.HALF)
+                    == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER
+                    && !st.getValue(net.minecraft.world.level.block.DoorBlock.OPEN);
+        }
+        return false;
+    }
+
+    private static boolean hasMasonryWithin(ServerLevel level, BlockPos p, int radius) {
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dy = -radius; dy <= radius; dy++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (dx == 0 && dy == 0 && dz == 0) continue;
+                    m.set(p.getX() + dx, p.getY() + dy, p.getZ() + dz);
+                    if (isStrongholdMasonry(level.getBlockState(m))) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isWalkableStrongholdCell(ServerLevel level, BlockPos p) {
+        BlockState feet = level.getBlockState(p);
+        BlockState head = level.getBlockState(p.above());
+        BlockState floor = level.getBlockState(p.below());
+        if (!feet.getFluidState().isEmpty() || !head.getFluidState().isEmpty() || !floor.getFluidState().isEmpty()) {
+            return false;
+        }
+        if (!feet.getCollisionShape(level, p).isEmpty() || !head.getCollisionShape(level, p.above()).isEmpty()) {
+            return false;
+        }
+        return !floor.getCollisionShape(level, p.below()).isEmpty();
+    }
+
+    private void scanStrongholdFrontier() {
+        lastFrontierScanTick = me.tickCount;
+        ServerLevel level = body.level();
+        BlockPos c = me.blockPosition();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int x = -14; x <= 14; x++) {
+            for (int z = -14; z <= 14; z++) {
+                if (!level.hasChunk((c.getX() + x) >> 4, (c.getZ() + z) >> 4)) continue;
+                for (int y = -6; y <= 6; y++) {
+                    m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
+                    BlockState st = level.getBlockState(m);
+                    if (isStrongholdDoorway(st)) {
+                        if (frontier.isKnownDoorway(m.getX(), m.getY(), m.getZ())) continue;
+                        if (!hasMasonryWithin(level, m, 1)) continue;
+                        if (!body.visible(m)) continue;
+                        frontier.addDoorway(m.getX(), m.getY(), m.getZ());
+                    } else if (!frontier.isKnownCell(m.getX(), m.getY(), m.getZ())
+                            && isWalkableStrongholdCell(level, m)
+                            && hasMasonryWithin(level, m, 3)
+                            && body.visible(m)) {
+                        frontier.addCell(m.getX(), m.getY(), m.getZ());
+                    }
+                }
+            }
+        }
+    }
+
+    private Status stepStrongholdFrontier() {
+        ServerLevel level = body.level();
+        frontier.markVisited(me.getBlockX(), me.getBlockY(), me.getBlockZ());
+        if (me.tickCount - lastFrontierScanTick >= 20 || frontierTarget == null) {
+            scanStrongholdFrontier();
+        }
+        if (frontierTarget != null) {
+            BlockPos targetPos = new BlockPos(frontierTarget.x(), frontierTarget.y(), frontierTarget.z());
+            double dSq = me.blockPosition().distSqr(targetPos);
+            frontierGate.observeMin(me.tickCount, dSq, 2.0, "frontier=" + targetPos.toShortString());
+            if (frontierTarget.doorway()) {
+                if (dSq <= 16) {
+                    BlockState st = level.getBlockState(targetPos);
+                    if (isStrongholdDoorway(st)) {
+                        if (!body.mayChange(targetPos)) {
+                            frontier.markFailed(frontierTarget);
+                            body.dbg("end: stronghold doorway not modifiable at " + targetPos.toShortString()
+                                    + " (visited=" + frontier.visitedCount() + ", pending=" + frontier.pendingCount()
+                                    + ", failed=" + frontier.failedCount() + ")");
+                            body.clearApproach("stronghold doorway not modifiable");
+                            frontierTarget = null;
+                        } else {
+                            destroyAndAbsorb(targetPos, st);
+                            return Status.RUNNING;
+                        }
+                    } else {
+                        frontier.markDoorwayCleared(frontierTarget.x(), frontierTarget.y(), frontierTarget.z());
+                        frontierTarget = null;
+                        lastFrontierScanTick = -10000;
+                        scanStrongholdFrontier();
+                    }
+                }
+            } else if (dSq <= 9) {
+                frontier.markVisited(frontierTarget.x(), frontierTarget.y(), frontierTarget.z());
+                frontierTarget = null;
+                lastFrontierScanTick = -10000;
+                scanStrongholdFrontier();
+            }
+            if (frontierTarget != null && (body.stuckAbort() || frontierGate.trip(me.tickCount, 240) != null)) {
+                frontier.markFailed(frontierTarget);
+                body.dbg("end: stronghold frontier target failed at " + targetPos.toShortString()
+                        + " (visited=" + frontier.visitedCount() + ", pending=" + frontier.pendingCount()
+                        + ", failed=" + frontier.failedCount() + ")");
+                body.clearApproach("stronghold frontier target failed");
+                frontierTarget = null;
+            }
+        }
+        if (frontierTarget == null) {
+            frontierTarget = frontier.nextNearest(me.getBlockX(), me.getBlockY(), me.getBlockZ());
+            if (frontierTarget == null) return null;
+            frontierGate.reset(me.tickCount);
+        }
+        body.travelNav(new BlockPos(frontierTarget.x(), frontierTarget.y(), frontierTarget.z()), false);
+        return Status.RUNNING;
     }
 
     private boolean isBlockedBySurfaceWater(ServerLevel level, BlockPos p) {
@@ -894,7 +1051,13 @@ final class Explorer {
                 body.fail("I'm not allowed to dig through " + cell.toShortString());
                 return Status.FAILED;
             }
+            String brokenId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
             destroyAndAbsorb(cell, state);
+            if (!strongholdEntered && me.getBlockY() < 45 && STRONGHOLD_BLOCKS.contains(brokenId)) {
+                strongholdEntered = true;
+                lastFrontierScanTick = -10000;
+                body.dbg("end: broke " + brokenId + " at " + cell.toShortString() + ", switching to corridor frontier");
+            }
             return Status.RUNNING;
         }
         body.travelNav(feet); // goto(frameCell) through unified navigation, not a vanilla hop
